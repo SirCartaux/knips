@@ -48,7 +48,7 @@ Fertige Programme liegen unter [Releases](https://github.com/SirCartaux/knips/re
 
 **macOS:** ZIP entpacken und Knips in den Ordner „Programme“ ziehen. Knips ist nicht bei Apple beglaubigt. Beim ersten Öffnen blockiert macOS die App deshalb; unter *Systemeinstellungen → Datenschutz & Sicherheit* lässt sie sich mit *Dennoch öffnen* freigeben. Danach fragt macOS nach dem Recht zur Bildschirmaufnahme.
 
-**Windows:** Das Programm ist nicht signiert, deshalb warnt SmartScreen beim ersten Start. *Weitere Informationen → Trotzdem ausführen* öffnet es.
+**Windows:** Das Programm ist nicht signiert, deshalb warnt SmartScreen beim ersten Start. *Weitere Informationen → Trotzdem ausführen* öffnet es. Beim Filmen zieht Windows 10 einen gelben Rahmen um den Bildschirm. Das lässt sich dort nicht abschalten, im Video ist er nicht zu sehen.
 
 **Linux:** Das AppImage vor dem Start ausführbar machen (`chmod +x Knips-*.AppImage`). Knips läuft unter X11 und Wayland. Unter Wayland entscheidet der Desktop, was Programme dürfen:
 
