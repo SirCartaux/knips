@@ -29,9 +29,17 @@ static void on_param(void *u, uint32_t id, const struct spa_pod *p) {
     o[1] = spa_pod_builder_add_object(&pb, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta, SPA_PARAM_META_type, SPA_POD_Id(SPA_META_VideoCrop), SPA_PARAM_META_size, SPA_POD_Int(sizeof(struct spa_meta_region)));
     f_pw_stream_update_params(t->st, o, 2);
 }
+/* Den Bildspeicher selbst einblenden: Neuere PipeWire-Fassungen machen ihn nur lesbar, wenn der Desktop das ausdrücklich angibt, und nicht jeder tut es. */
+struct karte { void *all; size_t len; const uint8_t *px; };
+static void on_add(void *u, struct pw_buffer *b) {
+    (void)u; struct spa_data *d = &b->buffer->datas[0]; b->user_data = NULL; if (b->buffer->n_datas < 1 || d->type != SPA_DATA_MemFd || d->fd < 0) return;
+    const size_t in = d->mapoffset % (size_t)sysconf(_SC_PAGESIZE); struct karte *k = calloc(1, sizeof *k); if (!k) return; k->len = d->maxsize + in; k->all = mmap(NULL, k->len, PROT_READ, MAP_SHARED, (int)d->fd, (off_t)(d->mapoffset - in));
+    if (k->all == MAP_FAILED) { free(k); return; } k->px = (const uint8_t *)k->all + in; b->user_data = k;
+}
+static void on_remove(void *u, struct pw_buffer *b) { (void)u; struct karte *k = b->user_data; if (k) { munmap(k->all, k->len); free(k); b->user_data = NULL; } }
 static void on_process(void *u) {
     struct strom *t = u; struct pw_buffer *b = NULL, *n; while ((n = f_pw_stream_dequeue_buffer(t->st))) { if (b) f_pw_stream_queue_buffer(t->st, b); b = n; } if (!b) return;
-    struct spa_data *d = &b->buffer->datas[0]; const uint8_t *s = d->data; if (!s || !d->chunk || d->chunk->size == 0 || (d->chunk->flags & SPA_CHUNK_FLAG_CORRUPTED)) goto end;
+    struct spa_data *d = &b->buffer->datas[0]; const struct karte *k = b->user_data; const uint8_t *s = k ? k->px : d->type == SPA_DATA_MemPtr ? d->data : NULL; if (!s || !d->chunk || d->chunk->size == 0 || (d->chunk->flags & SPA_CHUNK_FLAG_CORRUPTED)) goto end;
     int x = 0, y = 0, w = (int)t->fmt.size.width, h = (int)t->fmt.size.height; const int stride = d->chunk->stride ? d->chunk->stride : w * 4;
     struct spa_meta_region *c = spa_buffer_find_meta_data(b->buffer, SPA_META_VideoCrop, sizeof *c); if (c && spa_meta_region_is_valid(c)) { const int cx = c->region.position.x, cy = c->region.position.y, cw = (int)c->region.size.width, ch = (int)c->region.size.height; if (cx >= 0 && cy >= 0 && cw > 0 && ch > 0 && cx + cw <= w && cy + ch <= h) { x = cx; y = cy; w = cw; h = ch; } }
     if (stride < (x + w) * 4 || (size_t)d->chunk->offset + (size_t)stride * (size_t)(y + h - 1) + (size_t)(x + w) * 4 > d->maxsize) goto end;
@@ -40,7 +48,7 @@ static void on_process(void *u) {
     pthread_mutex_unlock(&t->m);
 end: f_pw_stream_queue_buffer(t->st, b);
 }
-static const struct pw_stream_events EV = { PW_VERSION_STREAM_EVENTS, .state_changed = on_state, .param_changed = on_param, .process = on_process };
+static const struct pw_stream_events EV = { PW_VERSION_STREAM_EVENTS, .state_changed = on_state, .param_changed = on_param, .add_buffer = on_add, .remove_buffer = on_remove, .process = on_process };
 void knips_pw_close(struct strom *t) { if (!t) return; if (t->loop) { f_pw_thread_loop_lock(t->loop); if (t->st) f_pw_stream_destroy(t->st); if (t->core) f_pw_core_disconnect(t->core); f_pw_thread_loop_unlock(t->loop); f_pw_thread_loop_stop(t->loop); if (t->ctx) f_pw_context_destroy(t->ctx); f_pw_thread_loop_destroy(t->loop); } free(t->px); pthread_mutex_destroy(&t->m); free(t); }
 struct strom *knips_pw_open(int fd, uint32_t node, uint32_t fps) {
     if (load()) { close(fd); return NULL; } f_pw_init(NULL, NULL); struct strom *t = calloc(1, sizeof *t); if (!t) { close(fd); return NULL; } pthread_mutex_init(&t->m, NULL);
@@ -49,7 +57,7 @@ struct strom *knips_pw_open(int fd, uint32_t node, uint32_t fps) {
     if (t->core && (t->st = f_pw_stream_new(t->core, "Knips", f_pw_properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen", NULL)))) {
         f_pw_stream_add_listener(t->st, &t->hook, &EV, t); uint8_t b[1024]; struct spa_pod_builder pb = SPA_POD_BUILDER_INIT(b, sizeof b); const struct spa_pod *p[1];
         p[0] = spa_pod_builder_add_object(&pb, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat, SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video), SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw), SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(5, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_RGBx, SPA_VIDEO_FORMAT_RGBA), SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&SPA_RECTANGLE(1920, 1080), &SPA_RECTANGLE(1, 1), &SPA_RECTANGLE(16384, 16384)), SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&SPA_FRACTION(fps, 1), &SPA_FRACTION(0, 1), &SPA_FRACTION(240, 1)));
-        ok = f_pw_stream_connect(t->st, PW_DIRECTION_INPUT, node, PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS, p, 1) >= 0;
+        ok = f_pw_stream_connect(t->st, PW_DIRECTION_INPUT, node, PW_STREAM_FLAG_AUTOCONNECT, p, 1) >= 0;
     }
     f_pw_thread_loop_unlock(t->loop); if (!ok) { knips_pw_close(t); return NULL; } return t;
 }

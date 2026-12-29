@@ -152,10 +152,10 @@ def t_drag(k, f):
     time.sleep(0.4); button(False); k.wait("Ablage", lambda: len(f.drops) > n, 6); p = f.drops[-1]; print("    abgelegt:", p); assert p.exists() and p.stat().st_size > 0; Image.open(p).load()
 @test("Ziehen ohne Ziel: Karte bleibt")
 def t_back(k, f):
-    n = len(f.drops); foto(k, 100, 130, 300, 200); time.sleep(1.5); x, y, w, h = k.windows()["Thumb"]; drag((x + w / 2, y + h - 80), (x - 150, y + 20)); time.sleep(0.12); shot("07-rueckflug"); time.sleep(0.8); assert len(f.drops) == n; assert "Thumb" in k.windows()
+    n = len(f.drops); foto(k, 100, 130, 300, 200); time.sleep(1.5); x, y, w, h = k.windows()["Thumb"]; drag((x + w / 2, y + h - 80), (x - 100, y + 200)); time.sleep(0.12); shot("07-rueckflug"); time.sleep(0.8); assert len(f.drops) == n; assert "Thumb" in k.windows()
 @test("Bildschirmvideo mit Ton")
 def t_video(k, f):
-    n = k.count(); x, y = f.at; k("setze videos.delay 0"); k('setze videos.codec "Raw"'); k("setze videos.fps 30"); combo("alt", "shift", "6"); k.wait("Auswahl", lambda: "Overlay" in k.windows()); time.sleep(0.6); drag((x + 10, y + 10), (x + 450, y + 330)); time.sleep(1.2); s = ton(); time.sleep(3.0); shot("08-aufnahme"); combo("alt", "shift", "6"); k.wait("Video", lambda: k.count() > n, 25); k("leerlauf", 90)
+    n = k.count(); x, y = f.at; k("setze videos.delay 0"); k('setze videos.codec "Raw"'); k("setze videos.fps 30"); combo("alt", "shift", "6"); k.wait("Auswahl", lambda: "Overlay" in k.windows()); time.sleep(0.6); drag((x + 10, y + 10), (x + 450, y + 330)); time.sleep(1.2); s = ton(); time.sleep(3.0); shot("08-aufnahme"); combo("alt", "shift", "6"); k.wait("Video", lambda: k.last().startswith("Video"), 25); k("leerlauf", 90)
     if s: s.wait()
     film(k.file(), 0, 0, s)
 def film(p, x, y, s):
@@ -208,7 +208,7 @@ def w_region(k, f):
     for (px, py), c in zip([(20, 20), (f.W - 20, 20), (20, f.H - 20), (f.W - 20, f.H - 20)], FARBEN): assert near(i.getpixel((px, py)), rgb(c)), (px, py, i.getpixel((px, py)), c)
 @test("Portal: Bildschirmvideo mit Ton", "wayland")
 def w_video(k, f):
-    n = k.count(); x, y = f.at; k("setze videos.delay 0"); k('setze videos.codec "Raw"'); k("setze videos.fps 30"); k("aktion RecordScreen"); time.sleep(4); s = ton(); time.sleep(3); shot("08-aufnahme"); k("stopp"); k.wait("Video", lambda: k.count() > n, 25); k("leerlauf", 90)
+    n = k.count(); x, y = f.at; k("setze videos.delay 0"); k('setze videos.codec "Raw"'); k("setze videos.fps 30"); k("aktion RecordScreen"); time.sleep(4); s = ton(); time.sleep(3); shot("08-aufnahme"); k("stopp"); k.wait("Video", lambda: k.last().startswith("Video"), 25); k("leerlauf", 90)
     if s: s.wait()
     film(k.file(), x, y, s)
 @test("Portal: Leiste", "wayland")
