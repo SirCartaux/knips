@@ -1145,6 +1145,7 @@ dependencies = [
  "trash",
  "wgpu",
  "windows 0.101.0",
+ "windows-core 0.101.0",
  "winit",
  "winresource",
  "x11rb 0.14.0",

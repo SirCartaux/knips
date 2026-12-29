@@ -42,7 +42,7 @@ impl Wgc {
     fn make(a: &Area, cursor: bool) -> windows::core::Result<Wgc> { unsafe {
         let mut dev = None; let mut cx = None; let mut r = Ok(()); for t in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] { r = D3D11CreateDevice(None, t, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut cx)); if r.is_ok() { break; } } r?; let (dev, cx) = (dev.unwrap(), cx.unwrap()); let d3d: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dev.cast::<IDXGIDevice>()?)?.cast()?;
         let f = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?; let (item, cut, at, org): (GraphicsCaptureItem, _, _, _) = match a { Area::Screen(s, r, _) => { let o = r.unwrap_or(*s); (f.CreateForMonitor(monitor(*s))?, Some([o[0] - s[0], o[1] - s[1], o[2], o[3]]), None, (o[0], o[1])) } Area::Window(id) => (f.CreateForWindow(wnd(*id))?, None, Some(wnd(*id)), (0, 0)) };
-        let z = item.Size()?; let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&d3d, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, z)?; let ses = pool.CreateCaptureSession(&item)?; let _ = ses.SetIsCursorCaptureEnabled(cursor); let _ = ses.SetIsBorderRequired(false); let (w, h) = cut.map_or((z.Width as usize, z.Height as usize), |c| (c[2] as usize, c[3] as usize)); ses.StartCapture()?;
+        let z = item.Size()?; let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&d3d, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, z)?; let ses = pool.CreateCaptureSession(&item)?; let _ = ses.SetIsCursorCaptureEnabled(cursor); borderless(); let _ = ses.SetIsBorderRequired(false); let (w, h) = cut.map_or((z.Width as usize, z.Height as usize), |c| (c[2] as usize, c[3] as usize)); ses.StartCapture()?;
         Ok(Wgc { dev, cx, d3d, pool, ses, have: z, stage: None, cut, w, h, at, org })
     } }
     fn pull(&mut self, to: &mut Vec<u8>) -> windows::core::Result<bool> { unsafe {
@@ -71,3 +71,5 @@ pub fn source(a: &Area, cursor: bool, _fps: u32) -> Result<Box<dyn Source>, Stri
 /// Reicht das beim Prüfen schon geholte erste Bild nach.
 struct First(Wgc, Option<Vec<u8>>);
 impl Source for First { fn size(&self) -> (usize, usize) { self.0.size() } fn grab(&mut self, to: &mut Vec<u8>) -> Result<bool, String> { if let Some(b) = self.1.take() { *to = b; return Ok(true); } self.0.grab(to) } fn origin(&self) -> Option<(i32, i32)> { self.0.origin() } }
+/// Ohne diese Erlaubnis malt Windows beim Filmen einen gelben Rahmen um den Bildschirm. Windows 10 kennt sie nicht, dort bleibt er.
+fn borderless() { static O: std::sync::Once = std::sync::Once::new(); O.call_once(|| { let _ = windows::Graphics::Capture::GraphicsCaptureAccess::RequestAccessAsync(windows::Graphics::Capture::GraphicsCaptureAccessKind::Borderless).and_then(|r| r.join()); }); }

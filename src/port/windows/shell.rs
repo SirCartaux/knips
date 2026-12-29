@@ -1,8 +1,8 @@
 //! Infobereich, Tastenkürzel und Ziehen in andere Programme.
 use super::*;
 use crate::{ffi::now, model::Combo, platform::{keys, tray_click, win}};
-use std::sync::{atomic::{AtomicIsize, AtomicU32, Ordering}, mpsc, Mutex, OnceLock};
-use windows::{core::BOOL, Win32::System::{Com::IDataObject, LibraryLoader::GetModuleHandleW, Ole::*}};
+use std::sync::{atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering}, mpsc, Arc, Mutex, OnceLock};
+use windows::{core::{BOOL, HRESULT}, Win32::{Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK}, System::{Com::IDataObject, LibraryLoader::GetModuleHandleW, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}}};
 const CLASS: PCWSTR = w!("KnipsInfo"); const WM_ICON: u32 = WM_APP + 1; const KEYSELECT: u32 = NIN_SELECT | NINF_KEY; const WM_CMD: u32 = WM_APP + 2; const WM_NEW: u32 = WM_APP + 3;
 static BAR: AtomicIsize = AtomicIsize::new(0); static STATE: Mutex<(String, u8)> = Mutex::new((String::new(), 0));
 fn bar() -> HWND { HWND(BAR.load(Ordering::Acquire) as *mut _) }
@@ -40,23 +40,40 @@ pub fn hotkeys(k: &[Combo], esc: bool) -> Vec<usize> {
 
 // ---- Ziehen ----------------------------------------------------------------------------------------------
 fn bitmap(q: &Pull) -> windows::core::Result<HBITMAP> { unsafe { let i = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: q.w as i32, biHeight: -(q.h as i32), biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() }; let mut b = std::ptr::null_mut(); let h = CreateDIBSection(None, &i, DIB_RGB_COLORS, &mut b, None, 0)?; std::ptr::copy_nonoverlapping(q.px.as_ptr(), b.cast::<u8>(), q.px.len()); Ok(h) } }
-/// Eigener Thread, damit die Oberfläche beim Ziehen weiterläuft. Er teilt sich die Eingabe mit dem Fenster, sonst sähe er die Maus nicht.
+/// Gibt der Ziehschleife von Windows Bescheid, wann losgelassen oder abgebrochen wurde.
+#[windows::core::implement(IDropSource)] struct Source { up: Arc<AtomicBool> }
+impl IDropSource_Impl for Source_Impl {
+    fn QueryContinueDrag(&self, esc: BOOL, _: MODIFIERKEYS_FLAGS) -> HRESULT { if esc.as_bool() || unsafe { GetAsyncKeyState(VK_ESCAPE.0.into()) } < 0 { DRAGDROP_S_CANCEL } else if self.up.load(Ordering::Acquire) { DRAGDROP_S_DROP } else { S_OK } }
+    fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT { DRAGDROP_S_USEDEFAULTCURSORS }
+}
+/// Eigener Thread, damit die Oberfläche beim Ziehen weiterläuft. Er teilt sich den Tastenzustand mit dem Fenster.
 pub fn drag(w: &winit::window::Window, l: Vec<Pull>, lifted: impl Fn() + Send + 'static, done: impl Fn(bool) + Send + 'static) {
     let ui = unsafe { GetWindowThreadProcessId(hwnd(w), None) };
     std::thread::spawn(move || unsafe {
-        let _ = OleInitialize(None); let me = GetCurrentThreadId(); let _ = AttachThreadInput(me, ui, true); let from = win::press_at();
+        let _ = OleInitialize(None); let me = GetCurrentThreadId(); let _ = AttachThreadInput(me, ui, true); let from = win::press_at(); let mut m = MSG::default(); let _ = PeekMessageW(&mut m, None, WM_USER, WM_USER, PM_NOREMOVE); // legt die Warteschlange an
+        let (up, end) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0))); let files: Vec<_> = l.iter().map(|q| wide(&q.file)).collect(); let pics = { let (up, end) = (up.clone(), end.clone()); std::thread::spawn(move || carry(&l, from, me, &up, &end, lifted)) };
         let r = (|| -> windows::core::Result<bool> {
-            let ids: Vec<_> = l.iter().map(|q| ILCreateFromPathW(p(&wide(&q.file)))).filter(|q| !q.is_null()).collect(); let k: Vec<_> = ids.iter().map(|q| q.cast_const()).collect(); let d: windows::core::Result<IDataObject> = SHCreateDataObject(None, Some(&k), None); for i in ids { ILFree(Some(i)); } let d = d?;
-            if let Some(q) = l.first() { let h: IDragSourceHelper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?; let b = bitmap(q)?; let i = SHDRAGIMAGE { sizeDragImage: SIZE { cx: q.w as i32, cy: q.h as i32 }, ptOffset: POINT { x: (from.0 - q.x).clamp(0, q.w as i32), y: (from.1 - q.y).clamp(0, q.h as i32) }, hbmpDragImage: b, crColorKey: COLORREF(0xFFFF_FFFF) }; if h.InitializeFromBitmap(&i, &d).is_err() { let _ = DeleteObject(b.into()); } }
-            lifted(); Ok(SHDoDragDrop(None, &d, None, DROPEFFECT_COPY | DROPEFFECT_LINK)? != DROPEFFECT_NONE)
+            let ids: Vec<_> = files.iter().map(|f| ILCreateFromPathW(p(f))).filter(|q| !q.is_null()).collect(); let k: Vec<_> = ids.iter().map(|q| q.cast_const()).collect(); let d: windows::core::Result<IDataObject> = SHCreateDataObject(None, Some(&k), None); for i in ids { ILFree(Some(i)); } let d = d?;
+            let s: IDropSource = Source { up }.into(); let mut e = DROPEFFECT_NONE; let h = DoDragDrop(&d, &s, DROPEFFECT_COPY | DROPEFFECT_LINK, &mut e); h.ok()?; Ok(h == DRAGDROP_S_DROP && e != DROPEFFECT_NONE)
         })(); let _ = AttachThreadInput(me, ui, false); let ok = r.unwrap_or_else(|e| { eprintln!("Ziehen: {}", e.message()); false });
-        if !ok { if let (Some(q), Some(m)) = (l.first(), mouse()) { let _ = fly(q, (m.0 - (from.0 - q.x), m.1 - (from.1 - q.y))); } } done(ok); OleUninitialize();
+        end.store(if ok { 1 } else { 2 }, Ordering::Release); let _ = pics.join(); done(ok); OleUninitialize();
     });
 }
-/// Ohne Ziel fliegt das Bild an seinen Platz zurück.
-fn fly(q: &Pull, from: (i32, i32)) -> windows::core::Result<()> { unsafe {
-    let h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Static"), None, WS_POPUP, from.0, from.1, q.w as i32, q.h as i32, None, None, None, None)?; let dc = CreateCompatibleDC(None); let b = bitmap(q)?; let old = SelectObject(dc, b.into()); let z = SIZE { cx: q.w as i32, cy: q.h as i32 }; let o = POINT::default(); let bl = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
-    let t = now(); loop { let k = ((now() - t) / 0.26).min(1.0); let e = 1.0 - (1.0 - k).powi(3); let at = POINT { x: from.0 + (f64::from(q.x - from.0) * e) as i32, y: from.1 + (f64::from(q.y - from.1) * e) as i32 }; UpdateLayeredWindow(h, None, Some(&at), Some(&z), Some(dc), Some(&o), COLORREF(0), Some(&bl), ULW_ALPHA)?; if t == now() || !IsWindowVisible(h).as_bool() { let _ = ShowWindow(h, SW_SHOWNOACTIVATE); } if k >= 1.0 { break; } let _ = DwmFlush(); }
-    SelectObject(dc, old); let _ = DeleteObject(b.into()); let _ = DeleteDC(dc); DestroyWindow(h)
+/// Durchlässiges Fenster nur mit dem Bild darin.
+fn sheet(q: &Pull) -> windows::core::Result<HWND> { unsafe {
+    let h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Static"), None, WS_POPUP, q.x, q.y, q.w as i32, q.h as i32, None, None, None, None)?; let dc = CreateCompatibleDC(None); let b = bitmap(q)?; let old = SelectObject(dc, b.into()); let z = SIZE { cx: q.w as i32, cy: q.h as i32 }; let o = POINT::default(); let at = POINT { x: q.x, y: q.y }; let bl = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 235, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
+    let r = UpdateLayeredWindow(h, None, Some(&at), Some(&z), Some(dc), Some(&o), COLORREF(0), Some(&bl), ULW_ALPHA); SelectObject(dc, old); let _ = DeleteObject(b.into()); let _ = DeleteDC(dc); let _ = ShowWindow(h, SW_SHOWNOACTIVATE); r.map(|()| h)
+} }
+/// Trägt die Bilder mit der Maus mit; ohne Ziel fliegen sie an ihren Platz zurück. Die Mausereignisse gehören dem Fenster, in dem gedrückt wurde, deshalb meldet diese Schleife sie der Ziehschleife weiter.
+fn carry(l: &[Pull], from: (i32, i32), to: u32, up: &AtomicBool, end: &AtomicU32, lifted: impl Fn()) { unsafe {
+    let v: Vec<_> = l.iter().take(24).filter_map(|q| sheet(q).ok().map(|h| (h, q))).collect(); let place = |h: HWND, x: i32, y: i32| { let _ = SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER); }; let pause = || if DwmFlush().is_err() { std::thread::sleep(std::time::Duration::from_millis(8)); }; let mut last = from; lifted();
+    while end.load(Ordering::Acquire) == 0 {
+        if !up.load(Ordering::Acquire) { if let Some((down, x, y)) = pressed() {
+            last = (x, y); let at = LPARAM(((y as u16 as isize) << 16) | x as u16 as isize); for (h, q) in &v { place(*h, q.x + x - from.0, q.y + y - from.1); } let _ = PostThreadMessageW(to, WM_MOUSEMOVE, WPARAM(1), at);
+            if !down { std::thread::sleep(std::time::Duration::from_millis(25)); up.store(true, Ordering::Release); let _ = PostThreadMessageW(to, WM_LBUTTONUP, WPARAM(0), at); }
+        } } pause();
+    }
+    if end.load(Ordering::Acquire) == 2 { let t = now(); loop { let k = ((now() - t) / 0.26).min(1.0); let e = (1.0 - k).powi(3); for (h, q) in &v { place(*h, q.x + (f64::from(last.0 - from.0) * e) as i32, q.y + (f64::from(last.1 - from.1) * e) as i32); } if k >= 1.0 { break; } pause(); } }
+    for (h, _) in v { let _ = DestroyWindow(h); }
 } }
 #[allow(dead_code)] fn _b(_: BOOL) {}
