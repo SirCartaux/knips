@@ -4,12 +4,15 @@ on:
   pull_request:
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
 jobs:
-  ffmpeg:
+  ffmpeg-windows:
     uses: ./.github/workflows/ffmpeg.yml
+    with: { system: windows }
+  ffmpeg-linux:
+    uses: ./.github/workflows/ffmpeg.yml
+    with: { system: linux }
   windows:
-    needs: ffmpeg
+    needs: ffmpeg-windows
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -28,7 +31,7 @@ jobs:
         if: always()
         with: { name: pruefung-windows, path: pruefung/ergebnis }
   linux:
-    needs: ffmpeg
+    needs: ffmpeg-linux
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:

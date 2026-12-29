@@ -1,9 +1,12 @@
 # Baut das beiliegende ffmpeg je System einmal und hebt es auf, bis sich das Bauskript ändert.
 name: ffmpeg
-on: { workflow_call: }
+on:
+  workflow_call:
+    inputs: { system: { type: string, required: true } }
 permissions: { contents: read }
 jobs:
   linux:
+    if: inputs.system == 'linux'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
@@ -16,6 +19,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: ffmpeg-linux, path: vendor/ffmpeg }
   windows:
+    if: inputs.system == 'windows'
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
