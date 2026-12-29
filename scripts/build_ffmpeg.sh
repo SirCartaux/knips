@@ -16,7 +16,6 @@ L
 [[ $OS == mac && ${1:-} != alle ]] || cat <<'L'
 x264-b35605ac.tar.gz cd71a7515b0e9a012e1ac9b1f8415bebcaf6fc97d4db32286642ac4c0fbe24f9 https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.gz
 dav1d-1.6.0.tar.xz bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7 https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz
-nv-codec-headers-13.1.15.0.tar.gz 52532ceade3d5c1af62624986f13cf01b63c910576b08c0c278756c5e4b41ad0 https://github.com/FFmpeg/nv-codec-headers/releases/download/n13.1.15.0/nv-codec-headers-13.1.15.0.tar.gz
 L
 }
 summe() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
@@ -36,10 +35,9 @@ EXTRA=()
 if [[ $OS != mac ]]; then
   if [[ ! -f $P/lib/pkgconfig/x264.pc ]]; then aus x264-b35605ac.tar.gz x264; (cd "$W/x264" && ./configure --prefix="$P" --enable-static --enable-pic --disable-cli --disable-opencl --extra-cflags="$CF" && make -j"$N" && make install-lib-static); fi
   if [[ ! -f $P/lib/pkgconfig/dav1d.pc ]]; then aus dav1d-1.6.0.tar.xz dav1d; meson setup "$W/dav1d/bau" "$W/dav1d" --prefix="$P" --libdir=lib --buildtype=release --default-library=static -Denable_tools=false -Denable_tests=false; ninja -C "$W/dav1d/bau" install; fi
-  if [[ ! -f $P/lib/pkgconfig/ffnvcodec.pc ]]; then aus nv-codec-headers-13.1.15.0.tar.gz nv; make -C "$W/nv" PREFIX="$P" install; fi
-  # Zwischenstufe der Aufnahme (x264, Grafikkarte), Wiedergabe im Editor und Vorschaubilder
-  EXTRA=(--enable-libx264 --enable-libdav1d --enable-ffnvcodec --enable-nvenc --enable-encoder=libx264,h264_nvenc,rawvideo,pcm_f32le,aac --enable-decoder=libdav1d,rawvideo --enable-demuxer=matroska,rawvideo,pcm_f32le,pcm_s16le,image2 --enable-muxer=matroska,rawvideo,pcm_f32le,pcm_s16le,wav --enable-filter=showwavespic,setsar,pad,aevalsrc)
-  [[ $OS == win ]] && EXTRA+=(--enable-mediafoundation --enable-encoder=h264_mf --enable-w32threads --disable-pthreads) || EXTRA+=(--enable-pthreads)
+  # Zwischenstufe der Aufnahme (x264), Wiedergabe im Editor und Vorschaubilder
+  EXTRA=(--enable-libx264 --enable-libdav1d --enable-encoder=libx264,rawvideo,pcm_f32le,ppm --enable-decoder=libdav1d,rawvideo --enable-demuxer=matroska,rawvideo,pcm_f32le --enable-muxer=matroska,rawvideo,pcm_f32le,image2pipe)
+  [[ $OS == win ]] && EXTRA+=(--enable-w32threads --disable-pthreads) || EXTRA+=(--enable-pthreads)
   LD="$LD -static-libgcc -static-libstdc++"; [[ $OS == win ]] && LD="-static"
 else EXTRA=(--cc=clang --enable-videotoolbox --enable-audiotoolbox --enable-encoder=aac_at,hevc_videotoolbox --enable-hwaccel=hevc_videotoolbox,h264_videotoolbox,prores_videotoolbox); fi
 aus ffmpeg-9.1.tar.xz ffmpeg; cd "$W/ffmpeg"

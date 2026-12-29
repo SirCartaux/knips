@@ -6,6 +6,27 @@ on:
 permissions: { contents: read }
 concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
 jobs:
+  ffmpeg:
+    uses: ./.github/workflows/ffmpeg.yml
+  windows:
+    needs: ffmpeg
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}", restore-keys: "windows-${{ hashFiles('Cargo.lock') }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: ffmpeg-windows, path: vendor }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --release --features probe
+      - run: cargo build --release --features probe
+      - run: pip install pillow tkinterdnd2
+      - run: python -X utf8 pruefung/pruefe.py target/release/knips.exe pruefung/ergebnis
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pruefung-windows, path: pruefung/ergebnis }
   macos:
     runs-on: macos-15
     timeout-minutes: 40
