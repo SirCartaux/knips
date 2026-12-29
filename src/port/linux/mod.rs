@@ -14,8 +14,10 @@ pub fn wayland() -> bool { static W: OnceLock<bool> = OnceLock::new(); *W.get_or
 /// Unter Wayland wählt man Fenster im Dialog des Desktops aus, nicht in Knips.
 pub fn own_picker() -> bool { wayland() }
 pub fn loop_setup(b: &mut EventLoopBuilder<()>) {
-    // winit bräche ohne diese Bibliothek mit einer unverständlichen Meldung ab.
-    if unsafe { libloading::Library::new("libxkbcommon-x11.so.0") }.is_err() { crate::platform::alarm("Knips braucht das Paket libxkbcommon-x11. Bitte über die Paketverwaltung nachinstallieren."); std::process::exit(1); } b.with_x11(); }
+    // winit bräche ohne diese Bibliothek mit einer unverständlichen Meldung ab. Die beiliegende springt nur ein, wenn das System keine hat, und dann samt ihrem Gegenstück: Verschiedene Fassungen der beiden vertragen sich nicht.
+    const X: &str = "libxkbcommon-x11.so.0"; let load = |f: &Path| unsafe { libloading::Library::new(f) }.map(std::mem::forget).is_ok();
+    if !load(Path::new(X)) { if let Some(d) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("lib"))) { for n in ["libxkbcommon.so.0", "libxcb-xkb.so.1", X] { load(&d.join(n)); } } }
+    if !load(Path::new(X)) { crate::platform::alarm("Knips braucht das Paket libxkbcommon-x11. Bitte über die Paketverwaltung nachinstallieren."); std::process::exit(1); } b.with_x11(); }
 pub fn attributes(a: WindowAttributes, k: Kind) -> WindowAttributes {
     let a = WindowAttributesExtX11::with_name(a, "knips", "knips"); if !k.panel() { return a; }
     // Die Auswahl braucht unter Wayland die Tastatur; die bekommt dort nur ein gewöhnliches Vollbildfenster.
