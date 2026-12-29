@@ -74,7 +74,8 @@ class Knips:
         for l in self.p.stdout: self.q.put(l.decode("utf-8", "replace").rstrip())
         self.q.put(None)
     def __call__(self, cmd, timeout=30):
-        self.p.stdin.write((cmd + "\n").encode()); self.p.stdin.flush(); o = []
+        try: self.p.stdin.write((cmd + "\n").encode()); self.p.stdin.flush(); o = []
+        except OSError: time.sleep(1); print("   letzte Ausgabe:", *[l for l in self.q.queue if l is not None], sep="\n    ", flush=True); raise RuntimeError(f"Knips ist abgestürzt (Code {self.p.wait()})")
         while True:
             l = self.q.get(timeout=timeout)
             if l is None: raise RuntimeError(f"Knips ist beendet (Code {self.p.wait()})")

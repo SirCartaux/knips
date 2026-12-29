@@ -1,4 +1,4 @@
-# Vorübergehend, zum Eingrenzen
+# Vorübergehend, zum Eingrenzen (2)
 name: Versuch
 on: { push: { branches: [linux-windows], paths: [".github/workflows/versuch.yml"] } }
 permissions: { contents: read, actions: read }
