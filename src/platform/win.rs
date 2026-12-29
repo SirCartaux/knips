@@ -110,6 +110,8 @@ define_class!(
     }
 );
 fn any_str(s: &AnyObject) -> String { unsafe { let a: bool = msg_send![s, isKindOfClass: class!(NSAttributedString)]; if a { str_of(msg_send![s, string]) } else { str_of(msg_send![s, description]) } } }
+/// Eine Datei auf dem Weg nach draußen: ihr Bild (Breite, Höhe, Bildpunkte) und wo es im Fenster liegt.
+pub struct DragItem { pub file: PathBuf, pub px: Rc<(usize, usize, Vec<u8>)>, pub r: Rect }
 impl KView {
     fn pt(&self, e: &NSEvent) -> P2 { let p = self.convertPoint_fromView(e.locationInWindow(), None); p2(p.x as f32, p.y as f32) }
     fn req(&self) { if let Some(w) = get(self.ivars().id) { w.request(); } }
@@ -133,12 +135,12 @@ impl W {
     } }
     /// Zusätzliche Ebene über der Oberfläche (Videobild im Editor).
     pub fn overlay_layer(&self, l: &AnyObject, r: Rect) { unsafe { let _: () = msg_send![class!(CATransaction), begin]; let _: () = msg_send![class!(CATransaction), setDisableActions: true]; let sup: Option<Obj> = msg_send![l, superlayer]; if sup.is_none() { let root: Obj = msg_send![&*self.view, layer]; let _: () = msg_send![&*root, addSublayer: l]; } let _: () = msg_send![l, setFrame: nsrect(r)]; let _: () = msg_send![class!(CATransaction), commit]; } }
-    /// Startet eine Ziehsitzung mit dem selbst gezeichneten Bild (BGRA, vormultipliziert), das in `r` liegt. Ohne Ziel fliegt es dorthin zurück.
-    pub fn start_drag(&self, file: &Path, w: usize, h: usize, px: &[u8], r: Rect) -> bool {
-        let v = &self.view; let e = v.ivars().last_ev.borrow().clone(); let e = e.or_else(|| self.fake_event()); let Some(e) = e else { return false }; if v.ivars().dragging.replace(true) { return false; }
-        let Some(img) = image_of(w, h, px, NSSize::new(r.w.into(), r.h.into())) else { v.ivars().dragging.set(false); return false }; DRAG_T.set(now()); v.ivars().lifted.set(false); #[cfg(any(debug_assertions, feature = "probe"))] if let Some(p) = std::env::var_os("KNIPS_DRAGPNG") { unsafe { let t: Obj = msg_send![&*img, TIFFRepresentation]; let _: bool = msg_send![&*t, writeToFile: &*ns(&p.to_string_lossy()), atomically: true]; } }
-        let s: Option<Obj> = unsafe { let it: Obj = msg_send![alloc(class!(NSDraggingItem)), initWithPasteboardWriter: &*url(file)]; let _: () = msg_send![&*it, setDraggingFrame: nsrect(r), contents: &*img]; msg_send![&**v, beginDraggingSessionWithItems: &*nsarr(&[it]), event: &*e, source: &**v] };
-        match s { Some(s) => { unsafe { let _: () = msg_send![&*s, setAnimatesToStartingPositionsOnCancelOrFail: true]; } true } None => { v.ivars().dragging.set(false); false } }
+    /// Startet eine Ziehsitzung mit den selbst gezeichneten Bildern (BGRA, vormultipliziert). Ohne Ziel fliegen sie an ihren Platz zurück.
+    pub fn start_drag(&self, l: &[DragItem]) -> bool {
+        let v = &self.view; let e = v.ivars().last_ev.borrow().clone(); let e = e.or_else(|| self.fake_event()); let Some(e) = e else { return false }; if v.ivars().dragging.replace(true) { return false; } let mut its = vec![];
+        for d in l { let Some(img) = image_of(d.px.0, d.px.1, &d.px.2, NSSize::new(d.r.w.into(), d.r.h.into())) else { continue }; unsafe { let it: Obj = msg_send![alloc(class!(NSDraggingItem)), initWithPasteboardWriter: &*url(&d.file)]; let _: () = msg_send![&*it, setDraggingFrame: nsrect(d.r), contents: &*img]; its.push(it); } }
+        if its.is_empty() { v.ivars().dragging.set(false); return false; } DRAG_T.set(now()); v.ivars().lifted.set(false); let s: Option<Obj> = unsafe { msg_send![&**v, beginDraggingSessionWithItems: &*nsarr(&its), event: &*e, source: &**v] };
+        match s { Some(s) => { unsafe { let _: () = msg_send![&*s, setAnimatesToStartingPositionsOnCancelOrFail: true]; if its.len() > 1 { let _: () = msg_send![&*s, setDraggingFormation: 2isize]; } } true } None => { v.ivars().dragging.set(false); false } }
     }
     /// Nur für Selbsttests: Mausereignis, wie es AppKit beim Ziehen liefert.
     fn fake_event(&self) -> Option<Retained<NSEvent>> { if !back() { return None; } let p = self.win.mouseLocationOutsideOfEventStream(); unsafe { msg_send![class!(NSEvent), mouseEventWithType: 6usize, location: p, modifierFlags: 0usize, timestamp: now(), windowNumber: self.win.windowNumber(), context: std::ptr::null::<AnyObject>(), eventNumber: 0isize, clickCount: 1isize, pressure: 1.0f32] } }

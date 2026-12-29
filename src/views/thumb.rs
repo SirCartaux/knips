@@ -27,7 +27,7 @@ pub fn draw(a: &mut App, w: &W, ui: &mut Ui, all: Rect) {
         // Ziehen: zum Rand hin wischen, sonst als Datei mitnehmen
         let m = ui.mouse; if let (true, Some(c)) = (pull, a.cards.iter_mut().find(|c| c.id == i)) {
             let s0 = ui.press_pos().unwrap_or(m); let (dx, dy) = ((m.x - s0.x) * dir, m.y - s0.y); let start = match c.drag { 0 => dx <= 0.0 || dx <= dy.abs() * 1.6, 1 => dx < -8.0 || dy.abs() > 36.0, _ => false }; // auch aus dem Wischen heraus lässt sich das Bild noch mitnehmen
-            if !start { if c.drag <= 1 { c.drag = 1; c.swipe = dx.max(dx * 0.2) * dir; } } else if let Some((im, pr, rad, uv)) = pic { let z = 1.0 + 0.02 * lift - 0.02 * held; let o = r.center(); let pr = rect(o.x + (pr.x - o.x) * z, o.y + (pr.y - o.y) * z, pr.w * z, pr.h * z); let ok = drag_out(a, w, ui, i, (im, pr, rad * z, uv)); if let Some(c) = a.cards.iter_mut().find(|c| c.id == i) { c.drag = if ok { 2 } else { 3 }; } ui.wake_next(); }
+            if !start { if c.drag <= 1 { c.drag = 1; c.swipe = dx.max(dx * 0.2) * dir; } } else if let Some((im, pr, rad, uv)) = pic { let z = 1.0 + 0.02 * lift - 0.02 * held; let o = r.center(); let pr = rect(o.x + (pr.x - o.x) * z, o.y + (pr.y - o.y) * z, pr.w * z, pr.h * z); let ok = drag_out(a, w, ui, &[(i, (im, pr, rad * z, uv))]); if let Some(c) = a.cards.iter_mut().find(|c| c.id == i) { c.drag = if ok { 2 } else { 3 }; } ui.wake_next(); }
         }
         if let Some(c) = a.cards.iter_mut().find(|c| c.id == i) { if !pull && c.drag > 0 && !w.dragging() {
             if c.drag == 1 && c.swipe * dir > 56.0 { let s = c.swipe; c.drag = 0; dismiss(a, i, s); } else if c.drag == 2 && a.set.thumb.close_after_drag && ui.drag_done == Some(true) { gone.push(i); } else { c.drag = 0; } ui.wake_next();

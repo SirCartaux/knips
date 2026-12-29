@@ -36,7 +36,7 @@ fn tip(ui: &mut Ui, all: Rect) { let Some((r, t, k)) = ui.tip.take() else { retu
 pub fn cover(i: Img, r: Rect) -> [f32; 4] { let (a, b) = (i.w / i.h, r.w / r.h); if a > b { let f = b / a; [0.5 - f * 0.5, 0.0, 0.5 + f * 0.5, 1.0] } else { let f = a / b; [0.0, 0.5 - f * 0.5, 1.0, 0.5 + f * 0.5] } }
 /// Menü einer Aufnahme, gleich in Karte, Verlauf und Schnellmenü.
 pub fn entry_menu(a: &mut App, w: &W, at: P2, i: u64) {
-    let Some(e) = a.entry(i).cloned() else { return }; let mut v = vec![mi(ic::EDIT, if e.video { "Ansehen und kürzen" } else { "Bearbeiten" }, move |a| a.open_editor(i)), mi(ic::OPEN_IN_NEW, "Öffnen", move |a| a.click_entry(i, ClickAct::Open)), mi(ic::FOLDER_OPEN, "Im Finder zeigen", move |a| a.click_entry(i, ClickAct::Reveal)), msep(), mi(ic::CONTENT_COPY, "Kopieren", move |a| a.copy(i))];
+    let Some(e) = a.entry(i).cloned() else { return }; let main = w.kind == Kind::Main; let mut v = vec![mi(ic::EDIT, if e.video { "Ansehen und kürzen" } else { "Bearbeiten" }, move |a| a.open_view(i, main, true)), mi(ic::OPEN_IN_NEW, "Öffnen", move |a| a.click_entry(i, ClickAct::Open)), mi(ic::FOLDER_OPEN, "Im Finder zeigen", move |a| a.click_entry(i, ClickAct::Reveal)), msep(), mi(ic::CONTENT_COPY, "Kopieren", move |a| a.copy(i))];
     if let Some(p) = e.path.clone() { v.push(mi(ic::TEXT_SNIPPET, "Dateipfad kopieren", move |a| { pf::set_clipboard(&p.to_string_lossy()); a.snack(ic::CONTENT_COPY, "Pfad kopiert"); })); } v.push(mi(ic::SAVE_AS, "Kopie sichern unter …", move |a| a.save_copy(i)));
     if e.video && a.ctls.contains_key(&i) { v.push(mi(ic::CANCEL, "Kompression abbrechen", move |a| if let Some(c) = a.ctls.get(&i) { c.cancel(); })); } else if e.video && e.path.is_some() { v.push(mi(ic::COMPRESS, "Noch einmal komprimieren", move |a| a.queue_vid(i, false))); } v.push(msep()); v.push(mi(ic::DELETE, "In den Papierkorb", move |a| a.delete(i)).danger()); a.open_menu(w.id, at, v); ui_wake(w);
 }
@@ -45,7 +45,10 @@ fn ui_wake(w: &W) { w.request(); }
 pub type Pic = (Img, Rect, f32, [f32; 4]);
 /// Zieht eine Aufnahme als Datei aus dem Fenster. An der Maus hängt genau das Bild, das eben noch hier lag, in gleicher Größe.
 /// Gezeichnet wird mit den Schriften des Fensters: `a.fonts` ist während eines Bildes nur ein leerer Platzhalter.
-pub fn drag_out(a: &mut App, w: &W, ui: &mut Ui, i: u64, (img, r, rad, uv): Pic) -> bool {
-    if w.dragging() { return false; } let Some(f) = a.drag_file(i) else { return false }; let mut d = Draw::default(); d.image(img.tex, rect(0.0, 0.0, r.w, r.h), rad, uv, 1.0); let size = p2(r.w.ceil(), r.h.ceil());
-    let (pw, ph, px) = a.gpu.offscreen(&d, &mut ui.f, (size.x, size.y), w.win.backingScaleFactor() as f32, [0.0; 4]); let ok = w.start_drag(&f, pw, ph, &px, rect(r.x, r.y, size.x, size.y)); if !ok { a.drag_done(false); } ok
+pub fn drag_out(a: &mut App, w: &W, ui: &mut Ui, l: &[(u64, Pic)]) -> bool {
+    if w.dragging() { return false; } let files = a.drag_files(&l.iter().map(|x| x.0).collect::<Vec<_>>()); if files.is_empty() { return false; } let sc = w.win.backingScaleFactor() as f32; let mut items: Vec<win::DragItem> = vec![];
+    for (i, f) in files { let Some((_, (img, r, rad, uv))) = l.iter().find(|x| x.0 == i).copied() else { continue }; let size = p2(r.w.ceil(), r.h.ceil()); let r = rect(r.x, r.y, size.x, size.y); if let Some(p) = items.iter().find(|p| p.r == r) { let px = p.px.clone(); items.push(win::DragItem { file: f, px, r }); continue; } let mut d = Draw::default(); d.image(img.tex, rect(0.0, 0.0, r.w, r.h), rad, uv, 1.0); items.push(win::DragItem { file: f, px: std::rc::Rc::new(a.gpu.offscreen(&d, &mut ui.f, (size.x, size.y), sc, [0.0; 4])), r }); }
+    let ok = w.start_drag(&items); if !ok { a.drag_done(false); } ok
 }
+/// Menü für mehrere ausgewählte Aufnahmen.
+pub fn many_menu(a: &mut App, w: &W, at: P2, l: Vec<u64>) { let (x, y, z) = (l.clone(), l.clone(), l); a.open_menu(w.id, at, vec![mi(ic::FOLDER_OPEN, "Im Finder zeigen", move |a| { let f: Vec<_> = x.iter().filter_map(|i| a.entry(*i)?.path.clone()).collect(); pf::reveal(&f); }), mi(ic::CONTENT_COPY, format!("{} Dateien kopieren", y.len()), move |a| a.copy_many(&y)), msep(), mi(ic::DELETE, format!("{} in den Papierkorb", z.len()), move |a| a.delete_many(&z)).danger()]); }

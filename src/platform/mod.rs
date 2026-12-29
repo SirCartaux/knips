@@ -48,7 +48,7 @@ fn data(b: &[u8]) -> Obj { unsafe { msg_send![class!(NSData), dataWithBytes: b.a
 fn data_vec(d: &AnyObject) -> Vec<u8> { unsafe { let n: usize = msg_send![d, length]; let b: *const std::ffi::c_void = msg_send![d, bytes]; if n == 0 || b.is_null() { vec![] } else { std::slice::from_raw_parts(b.cast::<u8>(), n).to_vec() } } }
 fn ws() -> Obj { unsafe { msg_send![class!(NSWorkspace), sharedWorkspace] } }
 pub fn dry() -> bool { cfg!(any(debug_assertions, feature = "probe")) && std::env::var_os("KNIPS_DRY").is_some() }
-pub fn reveal(p: &Path) { if dry() { return; } unsafe { let _: () = msg_send![&*ws(), activateFileViewerSelectingURLs: &*nsarr(&[url(p)])]; } }
+pub fn reveal<P: AsRef<Path>>(p: &[P]) { if dry() || p.is_empty() { return; } let l: Vec<Obj> = p.iter().map(|p| url(p.as_ref())).collect(); unsafe { let _: () = msg_send![&*ws(), activateFileViewerSelectingURLs: &*nsarr(&l)]; } }
 pub fn open_path(p: &Path) { if dry() { return; } unsafe { let _: bool = msg_send![&*ws(), openURL: &*url(p)]; } }
 pub fn open_url(s: &str) { if dry() { return; } unsafe { let u: Option<Obj> = msg_send![class!(NSURL), URLWithString: &*ns(s)]; if let Some(u) = u { let _: bool = msg_send![&*ws(), openURL: &*u]; } } }
 pub fn front_app() -> String { unsafe { let a: Option<Obj> = msg_send![&*ws(), frontmostApplication]; a.map_or_else(String::new, |a| str_of(msg_send![&*a, localizedName])) } }
@@ -58,7 +58,7 @@ fn pb() -> Obj { unsafe { msg_send![class!(NSPasteboard), generalPasteboard] } }
 fn blocked() -> bool { dry() }
 pub fn set_clipboard(s: &str) { if blocked() { return; } unsafe { let p = pb(); let _: isize = msg_send![&*p, clearContents]; let _: bool = msg_send![&*p, setString: &*ns(s), forType: &*ns("public.utf8-plain-text")]; } }
 pub fn clipboard() -> Option<String> { unsafe { let s: Option<Retained<NSString>> = msg_send![&*pb(), stringForType: &*ns("public.utf8-plain-text")]; s.map(|s| s.to_string()) } }
-pub fn clip_file(f: &Path) { if blocked() { return; } unsafe { let p = pb(); let _: isize = msg_send![&*p, clearContents]; let _: bool = msg_send![&*p, writeObjects: &*nsarr(&[url(f)])]; } }
+pub fn clip_files<P: AsRef<Path>>(f: &[P]) { if blocked() { return; } unsafe { let p = pb(); let _: isize = msg_send![&*p, clearContents]; let _: bool = msg_send![&*p, writeObjects: &*nsarr(&f.iter().map(|f| url(f.as_ref())).collect::<Vec<_>>())]; } }
 /// Legt PNG-Daten als Bild ab; so nehmen es Chats, Mail und Bildprogramme gleichermaßen.
 pub fn clip_png(b: &[u8]) { if blocked() { return; } unsafe { let p = pb(); let _: isize = msg_send![&*p, clearContents]; let _: bool = msg_send![&*p, setData: &*data(b), forType: &*ns("public.png")]; } }
 

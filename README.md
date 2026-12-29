@@ -3,6 +3,7 @@
 Bildschirmfotos und Bildschirmaufnahmen für macOS, geschrieben in Rust. Oberfläche, Text und Animationen zeichnet derselbe eigene Metal-Renderer wie in CPM (`src/gfx`, `src/ui`). ScreenCaptureKit liefert Bild und Ton.
 
 - Bauen: `scripts/bundle.sh` → `target/Knips.app` (braucht `cmake` und `ninja` im Pfad, dazu `CMAKE_GENERATOR=Ninja`; beim ersten Mal baut `scripts/build_ffmpeg.sh` den Videokompressor)
+- Installieren: `scripts/install.sh` (beendet Knips, tauscht das Paket, startet neu)
 - Tests: `cargo test`
 - Prüfstand: `KNIPS_DATA_DIR=<testordner> KNIPS_DRY=1 KNIPS_BACK=1 cargo run --release --features probe -- --script "main 0; warte 800; bild haupt /tmp/a.png; ende"`. `KNIPS_DRY` lässt Zwischenablage, Klänge und Kürzel in Ruhe, `KNIPS_BACK` hält die Fenster hinten. Schritte stehen in `src/script.rs`. Nie zwei Instanzen gleichzeitig: macOS beantwortet dann nur eine.
 - Daten: `~/Library/Application Support/Knips/`, Zwischenstufen in `~/Library/Caches/com.cartaux.knips/`
@@ -10,6 +11,10 @@ Bildschirmfotos und Bildschirmaufnahmen für macOS, geschrieben in Rust. Oberfl�
 ## Kürzel ab Werk
 
 ⇧⌥3 ganzer Bildschirm · ⇧⌥4 sofort ein Bereich · ⇧⌥5 Leiste mit allem · ⇧⌥6 Bereich filmen/stoppen · mit ⌃ zusätzlich nur in die Zwischenablage
+
+## Hauptansicht
+
+Leertaste öffnet und schließt die Vorschau, Videos laufen sofort los. ⌘-Klick nimmt einzelne dazu, ⇧-Klick einen Bereich, Ziehen auf freier Fläche einen Rahmen, ⌘A alles. Pfeiltasten wandern, mit ⇧ erweitern sie. ⌘C, ⌘⌫ und Herausziehen gelten für die ganze Auswahl. Aus der Vorschaukarte geöffnet, schließt die Leertaste nicht.
 
 ## Fotos
 

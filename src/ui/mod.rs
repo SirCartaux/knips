@@ -65,13 +65,14 @@ pub struct Ui {
     scrolls: HashMap<Id, Scroll>, shits: Vec<ScrollHit>, prev_shits: Vec<ScrollHit>,
     pub layer: u8, top_layer: u8, prev_top: u8,
     pub keys: Vec<(Key, bool)>, pub focus: Id, pub next_focus: Id, pub edit: Edit, pub text_evs: Vec<TextEv>, fields: Vec<Id>, prev_fields: Vec<Id>, pub ime_rect: Rect,
-    pub menu_cmds: Vec<u32>, pub zoom_delta: f32, pub files_over: Option<P2>, pub files_drop: Option<(P2, Vec<PathBuf>, Vec<String>)>, pub tip: Option<(Rect, String, Id)>, pub drag_done: Option<bool>, pub queue: Vec<Ev>, pub wheel_used: bool, ripples: HashMap<Id, (P2, f64, bool)>, pub blocked: bool, pub field_esc: bool, keep: bool, #[cfg(any(debug_assertions, feature = "probe"))] pub seen: Vec<(String, P2)>,
+    pub menu_cmds: Vec<u32>, pub zoom_delta: f32, /// Zwei-Finger-Weg dieses Bildes in Punkten, auch außerhalb von Scrollbereichen
+    pub wheel_delta: P2, pub files_over: Option<P2>, pub files_drop: Option<(P2, Vec<PathBuf>, Vec<String>)>, pub tip: Option<(Rect, String, Id)>, pub drag_done: Option<bool>, pub queue: Vec<Ev>, pub wheel_used: bool, ripples: HashMap<Id, (P2, f64, bool)>, pub blocked: bool, pub field_esc: bool, keep: bool, #[cfg(any(debug_assertions, feature = "probe"))] pub seen: Vec<(String, P2)>,
 }
 impl Ui {
     pub fn new() -> Ui {
         Ui { d: Draw::default(), f: Fonts::empty(), th: Theme::new(Col::hex(0x6750A4), false), t: now(), dt: 0.0, size: p2(1200.0, 800.0), frame: 0, anim: false, reduce: false, lift: true, mouse: p2(-1.0, -1.0), mods: Mods::default(), inside: false, cursor: Cursor::Arrow,
             springs: HashMap::new(), vals: HashMap::new(), hits: vec![], prev_hits: vec![], hot: 0, press: None, just_down: None, just_up: None, hover_since: (0, 0.0), scrolls: HashMap::new(), shits: vec![], prev_shits: vec![], layer: 0, top_layer: 0, prev_top: 0,
-            keys: vec![], focus: 0, next_focus: 0, edit: Edit::default(), text_evs: vec![], fields: vec![], prev_fields: vec![], ime_rect: Rect::default(), menu_cmds: vec![], zoom_delta: 0.0, files_over: None, files_drop: None, tip: None, drag_done: None, queue: vec![], wheel_used: false, ripples: HashMap::new(), blocked: false, field_esc: false, keep: false, #[cfg(any(debug_assertions, feature = "probe"))] seen: vec![] }
+            keys: vec![], focus: 0, next_focus: 0, edit: Edit::default(), text_evs: vec![], fields: vec![], prev_fields: vec![], ime_rect: Rect::default(), menu_cmds: vec![], zoom_delta: 0.0, wheel_delta: p2(0.0, 0.0), files_over: None, files_drop: None, tip: None, drag_done: None, queue: vec![], wheel_used: false, ripples: HashMap::new(), blocked: false, field_esc: false, keep: false, #[cfg(any(debug_assertions, feature = "probe"))] seen: vec![] }
     }
     pub fn wake_next(&mut self) { self.keep = true; }
     pub fn hit_test(&self, p: P2) -> bool { self.top_hit(p).is_some() }
@@ -84,7 +85,7 @@ impl Ui {
         self.frame += 1; self.dt = ((t - self.t) as f32).clamp(0.0, 0.05); self.t = t; self.anim = std::mem::take(&mut self.keep); self.d.begin(); self.f.tick();
         #[cfg(any(debug_assertions, feature = "probe"))] self.seen.clear();
         std::mem::swap(&mut self.hits, &mut self.prev_hits); self.hits.clear(); std::mem::swap(&mut self.shits, &mut self.prev_shits); self.shits.clear(); std::mem::swap(&mut self.fields, &mut self.prev_fields); self.fields.clear();
-        self.prev_top = self.top_layer; self.top_layer = 0; self.layer = 0; self.just_down = None; self.just_up = None; self.keys.clear(); self.text_evs.clear(); self.menu_cmds.clear(); self.zoom_delta = 0.0; self.files_drop = None; self.tip = None; self.drag_done = None; self.wheel_used = false; self.field_esc = false;
+        self.prev_top = self.top_layer; self.top_layer = 0; self.layer = 0; self.just_down = None; self.just_up = None; self.keys.clear(); self.text_evs.clear(); self.menu_cmds.clear(); self.zoom_delta = 0.0; self.wheel_delta = p2(0.0, 0.0); self.files_drop = None; self.tip = None; self.drag_done = None; self.wheel_used = false; self.field_esc = false;
         if self.next_focus != 0 { self.set_focus(self.next_focus); self.next_focus = 0; }
         let mut evs = std::mem::take(&mut self.queue).into_iter(); let mut btn = false;
         while let Some(e) = evs.next() {
@@ -99,7 +100,7 @@ impl Ui {
                     for s in self.scrolls.values_mut() { s.target = s.off; }
                 }
                 Ev::Up(p, b) => { btn = true; self.mouse = p; if let Some(pr) = self.press.take() { let same = self.top_hit(p).map_or(0, |h| h.id) == pr.id; self.just_up = Some((Press { btn: b, ..pr }, same)); } }
-                Ev::Wheel(dx, dy, precise, ph) => self.wheel(dx, dy, precise, ph),
+                Ev::Wheel(dx, dy, precise, ph) => { let f = if precise { 1.0 } else { 30.0 }; self.wheel_delta.x += dx * f; self.wheel_delta.y += dy * f; self.wheel(dx, dy, precise, ph); }
                 Ev::Zoom(z) => self.zoom_delta += z,
                 Ev::Key(k) => { self.mods = k.mods; self.keys.push((k, false)); }
                 Ev::Text(s) => self.text_evs.push(TextEv::Insert(s)), Ev::Marked(s) => self.text_evs.push(TextEv::Marked(s)), Ev::Cmd(s) => self.text_evs.push(TextEv::Cmd(s)),
