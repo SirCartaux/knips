@@ -178,6 +178,33 @@ def pegel(p):
 @test("Hauptfenster und Editor", "immer")
 def t_main(k, f):
     k("main 0"); time.sleep(1.5); shot("09-haupt"); k(f"bild haupt {OUT / '09-haupt-innen.png'}"); k("editor 0"); time.sleep(2.5); shot("10-editor"); assert "Editor" in k.windows(); k("taste editor 49 -"); time.sleep(1.2); shot("11-editor-laeuft"); k("zu")
+def neu(k, tu, t=40):
+    """Führt `tu` aus und wartet auf die Aufnahme, die dabei entsteht; zurück kommen ihre Zeile und Datei, wenn alles klein gerechnet ist."""
+    k("leerlauf", 90); alt = {l for l in k("liste").splitlines() if l}; pfade = " ".join(alt); tu()
+    def da():
+        l = k.last(); import re; m = re.search(r"(?:Done|Work|Failed) (.+?\.(?:png|webp|jxl|jpg|jpeg|mp4))", l); return m and m[1] not in pfade
+    k.wait("neue Aufnahme", da, t); k("leerlauf", 240); return k.last(), k.file()
+def strom(p): return subprocess.run([str(FFMPEG), "-hide_banner", "-i", str(p)], capture_output=True).stderr.decode("utf-8", "replace")
+def einzelbild(p): return Image.open(io.BytesIO(subprocess.run([str(FFMPEG), "-loglevel", "error", "-ss", "1", "-i", str(p), "-frames:v", "1", "-c:v", "ppm", "-f", "image2pipe", "-"], capture_output=True).stdout)).convert("RGB")
+@test("Videos klein rechnen: x265 und AV1, mit Mikrofon", "immer")
+def t_small(k, f):
+    import re
+    k("zu"); time.sleep(0.5); k("setze videos.delay 0"); k("setze videos.fps 30"); k('setze videos.effort "Quick"')
+    for codec, art, mic in (("Hevc", "hevc", "null"), ("Av1", "av1", '""')):
+        k(f'setze videos.codec "{codec}"'); k(f"setze videos.mic {mic}")
+        def film(): k("aktion RecordScreen"); time.sleep(3.0); s = ton(); time.sleep(2.0); k("stopp"); s and s.wait()
+        l, p = neu(k, film); z = strom(p); print("   ", l, "|", [q.strip()[:110] for q in z.splitlines() if "Stream" in q]); assert " Done " in l, l
+        vor, nach = map(int, re.search(r"s (\d+) → (\d+) ", l).groups()); assert nach < vor and abs(p.stat().st_size - nach) < 10, (vor, nach); assert f"Video: {art}" in z and "Audio: aac" in z, z
+        i = einzelbild(p); x, y = f.at; assert near(i.getpixel((x + 30, y + 30)), rgb(FARBEN[0]), 20) and near(i.getpixel((x + 410, y + 290)), rgb(FARBEN[3]), 20), (i.getpixel((x + 30, y + 30)), i.getpixel((x + 410, y + 290)))
+        if os.environ.get("KNIPS_TON"): pegel(p)
+    k('setze videos.codec "Raw"'); k("setze videos.mic null")
+@test("Editor: Pfeil ins Foto, Video kürzen, als Kopie sichern", "immer")
+def t_edit(k, f):
+    import re
+    alt, p = neu(k, lambda: foto(k, 100, 130, 300, 200)); k("editor 0"); time.sleep(1.5); _, _, w, h = k.windows()["Editor"]; k(f"ab editor {w / 2 - 60} {h / 2 - 20}"); k(f"maus editor {w / 2 + 60} {h / 2 + 20}"); time.sleep(0.2); k(f"auf editor {w / 2 + 60} {h / 2 + 20}"); time.sleep(0.4); shot("13-pfeil")
+    l, q = neu(k, lambda: k("klick editor Als Kopie")); a, b = Image.open(p).convert("RGB"), Image.open(q).convert("RGB"); print("   ", l); assert a.size == b.size and a.tobytes() != b.tobytes(), "der Pfeil fehlt"; k("zu"); time.sleep(0.5)
+    v = k("liste").splitlines(); n = next(i for i, l in enumerate(v) if l.startswith("Video")); lang = float(re.search(r" ([\d.]+)s ", v[n])[1]); k(f"editor {n}"); time.sleep(2.0); _, _, w, h = k.windows()["Editor"]; y = h - 92; k(f"ab editor {w - 28} {y}"); k(f"maus editor {92 + (w - 120) / 2} {y}"); time.sleep(0.4); k(f"auf editor {92 + (w - 120) / 2} {y}"); time.sleep(0.5); shot("13-kuerzen")
+    l, q = neu(k, lambda: k("klick editor Als Kopie")); kurz = float(re.search(r" ([\d.]+)s ", l)[1]); print("   ", l, f"| {lang} s → {kurz} s"); assert l.startswith("Video") and abs(kurz - lang / 2) < 0.25, (lang, kurz); m = re.search(r"Duration: 00:00:([\d.]+)", strom(q)); assert abs(float(m[1]) - kurz) < 0.2, m[0]; k("zu")
 @test("Papierkorb und Rückgängig", "immer")
 def t_trash(k, f):
     foto(k, 100, 130, 200, 150); time.sleep(0.5); k("leerlauf", 60); p = k.file(); n = k.count(); k("loesche 0"); time.sleep(1.5); assert k.count() == n - 1 and not p.exists(), "nicht gelöscht"; k("main 0"); time.sleep(0.8); k("klick haupt Widerrufen"); k.wait("Rückgängig", lambda: k.count() == n and p.exists(), 6); k("zu")
