@@ -1,0 +1,24 @@
+[Desktop Entry]
+Type=Application
+Name=Knips
+GenericName=Bildschirmfotos
+Comment=Bildschirmfotos und Bildschirmaufnahmen
+Exec=knips
+Icon=com.cartaux.knips
+Terminal=false
+Categories=Utility;Graphics;AudioVideo;Recorder;
+Keywords=Screenshot;Bildschirmfoto;Aufnahme;Video;
+StartupWMClass=knips
+Actions=bereich;leiste;aufnehmen;
+
+[Desktop Action bereich]
+Name=Bereich fotografieren
+Exec=knips --bereich
+
+[Desktop Action leiste]
+Name=Aufnahmeleiste öffnen
+Exec=knips --leiste
+
+[Desktop Action aufnehmen]
+Name=Bereich aufnehmen
+Exec=knips --aufnehmen

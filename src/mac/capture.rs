@@ -11,6 +11,8 @@ unsafe impl Sync for CgImg {}
 impl Drop for CgImg { fn drop(&mut self) { unsafe { CGImageRelease(self.0) } } }
 impl CgImg {
     pub fn keep(r: Ref) -> CgImg { CgImg(unsafe { CGImageRetain(r) }) }
+    /// Dasselbe Bild noch einmal, ohne zu kopieren.
+    pub fn dup(&self) -> CgImg { CgImg::keep(self.0) }
     pub fn size(&self) -> (usize, usize) { unsafe { (CGImageGetWidth(self.0), CGImageGetHeight(self.0)) } }
     /// Ausschnitt in Pixeln, ohne zu kopieren.
     pub fn crop(&self, x: usize, y: usize, w: usize, h: usize) -> Option<CgImg> { let r = unsafe { CGImageCreateWithImageInRect(self.0, cgrect(x as f64, y as f64, w as f64, h as f64)) }; (!r.is_null()).then_some(CgImg(r)) }
@@ -35,7 +37,7 @@ impl Shot {
     /// Holt die Pixel vorab, damit die Lupe nie ein Bild kostet.
     fn load(&self) { let mut g = self.data.lock().unwrap(); if g.is_none() { *g = Some(Cf(unsafe { CGDataProviderCopyData(CGImageGetDataProvider(self.img.0)) })); } }
     /// Farbe eines Bildpunkts in sRGB, wie Webseiten und Programme sie erwarten.
-    pub fn srgb(&self, x: usize, y: usize) -> Option<[u8; 3]> { let i = self.img.crop(x, y, 1, 1)?; let (_, _, p) = crate::gfx::images::cg_pixels(i.0)?; Some([p[0], p[1], p[2]]) }
+    pub fn srgb(&self, x: usize, y: usize) -> Option<[u8; 3]> { let i = self.img.crop(x, y, 1, 1)?; let (_, _, p) = crate::gfx::bilder::cg_pixels(i.0)?; Some([p[0], p[1], p[2]]) }
     /// Kleines Quadrat aus RGB-Werten für die Lupe; außerhalb des Bildes schwarz.
     pub fn peek(&self, x: isize, y: isize, n: usize) -> Option<Vec<[u8; 3]>> {
         unsafe {
@@ -104,7 +106,10 @@ pub fn displays(ids: Vec<u32>, cursor: bool, keep: Vec<u32>, then: impl FnOnce(R
 pub fn window(id: u32, cursor: bool, shadow: bool, then: impl FnOnce(Result<CgImg, String>) + Send + 'static) {
     content(move |c| {
         let c = match c { Ok(c) => c.into(), Err(e) => return then(Err(e)) }; let Some(w) = window_of(&c, id) else { return then(Err("Das Fenster ist nicht mehr da".into())) };
-        let f = window_filter(&w); let f2 = once(then);
+        let f = window_filter(&w);
+        // macOS 15 kennt die neue Aufnahme noch nicht. Der ältere Weg liefert das Fenster bildpunktgenau, aber ohne Schatten.
+        if objc2::runtime::AnyClass::get(c"SCScreenshotConfiguration").is_none() { let fr = frame_of(&w); let cfg: Obj = unsafe { let sc: f32 = msg_send![&*f, pointPixelScale]; let k: Obj = msg_send![class!(SCStreamConfiguration), new]; let _: () = msg_send![&*k, setWidth: (fr.w * sc).round() as usize]; let _: () = msg_send![&*k, setHeight: (fr.h * sc).round() as usize]; let _: () = msg_send![&*k, setShowsCursor: cursor]; let _: () = msg_send![&*k, setIgnoreShadowsSingleWindow: true]; let _: () = msg_send![&*k, setCaptureResolution: 1isize]; k }; return grab(&f, &cfg, then); }
+        let f2 = once(then);
         unsafe {
             // Ohne feste Größe liefert das System das Fenster samt Schatten in Originalpixeln.
             let k: Obj = msg_send![class!(SCScreenshotConfiguration), new]; let _: () = msg_send![&*k, setShowsCursor: cursor]; let _: () = msg_send![&*k, setIgnoreShadows: !shadow]; let _: () = msg_send![&*k, setIncludeChildWindows: true]; let _: () = msg_send![&*k, setDisplayIntent: 1isize];

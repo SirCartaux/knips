@@ -1,5 +1,5 @@
 //! Anwendungszustand und Abläufe: auswählen, aufnehmen, ablegen, komprimieren.
-use crate::{capture::{self, CgImg, Shot}, encode::{self, Pix}, ffi::now, gfx::{icons as ic, *}, model::*, platform::{self as pf, win::{self, Kind, W}}, record::{self, Rec, Target}, ui::*, video::{self, Ctl}, views};
+use crate::{capture::{self, CgImg, Shot}, encode::{self, Pix}, ffi::now, gfx::{icons as ic, *}, model::*, platform::{self as pf, win::{self, Kind, W}, Klang}, record::{self, Rec, Target}, ui::*, video::{self, Ctl}, views};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{mpsc::{channel, Sender}, Arc, Mutex}};
 
 pub type Act = Box<dyn FnOnce(&mut App)>;
@@ -29,33 +29,35 @@ struct ImgJob { id: u64, pix: Option<Pix>, raw: PathBuf, base: PathBuf, shots: S
 struct VidJob { mark: Option<Vec<u8>>, id: u64, src: PathBuf, tmp: PathBuf, set: Videos, secs: f64, mix: bool, ctl: Arc<Ctl> }
 
 pub struct App {
-    pub gpu: metal::Gpu, pub fonts: Fonts, pub img: Images, pub store: Store, pub set: Settings, saved: Settings, pub log: Vec<Entry>, log_dirty: bool, pub stats: bool,
+    /// Wann das Schnellmenü zuletzt zuging: derselbe Klick soll es nicht gleich wieder öffnen
+    pub tray_shut: f64,     pub gpu: metal::Gpu, pub fonts: Fonts, pub img: Images, pub store: Store, pub set: Settings, saved: Settings, pub log: Vec<Entry>, log_dirty: bool, pub stats: bool,
     pub th: Theme, th_from: Theme, th_to: Theme, th_t: f64, forced: Option<Option<bool>>, sys: (bool, Col, f64),
     pub tab: usize, pub fields: HashMap<u64, String>, pub key_rec: Option<Action>, /// Kürzel ruhen, während ein neues eingegeben wird
     pub keys_off: bool, pub bad_keys: Vec<Action>, pub picks: views::gallery::Picks, pub menu: Option<Menu>, pub snacks: Vec<Snack>, uids: u64, pub mics: Vec<(String, String)>, pub allowed: bool, asked: bool,
     pub pick: Option<Pick>, pub count: Option<Count>, pub rec: Option<Session>, pub cards: Vec<Card>, pub edit: Option<Box<views::editor::Editor>>,
     pub prog: Arc<Mutex<HashMap<u64, Prog>>>, pub ctls: HashMap<u64, Arc<Ctl>>, img_tx: Sender<ImgJob>, vid_tx: Sender<VidJob>, pub quitting: bool, last_id: u64, pub drag_tmp: Vec<PathBuf>, /// Lesezeichen laufender Videos: findet umbenannte oder verschobene Dateien wieder
     marks: HashMap<u64, Vec<u8>>, /// Was gerade gezogen wird, und große Videos, die beim Komprimieren schon abgelegt wurden
-    drag_ids: Vec<u64>, kept: Vec<u64>,
+    drag_ids: Vec<u64>, kept: Vec<u64>, /// Zeitpunkt der Auswahl, die noch auf ihr Bild wartet
+    opening: f64,
 }
-fn seen_sound(set: &Settings, n: &str) { if set.general.sounds { pf::sound(n); } }
+fn sound(set: &Settings, k: Klang) { if set.general.sounds { pf::sound(k); } }
 
 impl App {
     pub fn new() -> App {
         let store = Store::new(); let set: Settings = store.load("einstellungen.json"); let log: Vec<Entry> = store.load("verlauf.json"); let gpu = metal::Gpu::new(); let img = Images::new(gpu.dev.clone(), Arc::new(pf::wake));
         let sys = (pf::system_dark(), pf::system_accent(), now()); let th = Theme::new(sys.1, sys.0); let prog: Arc<Mutex<HashMap<u64, Prog>>> = Arc::default();
         let (img_tx, irx) = channel::<ImgJob>(); let (vid_tx, vrx) = channel::<VidJob>(); let p = prog.clone();
-        std::thread::Builder::new().name("bildkompression".into()).spawn(move || for j in irx { p.lock().unwrap().insert(j.id, Prog { frac: 0.0, started: true }); let r = objc2::rc::autoreleasepool(|_| image_job(&j)); pf::post(move |a| a.img_done(j.id, r, j.raw, j.replace)); }).expect("Thread");
+        std::thread::Builder::new().name("bildkompression".into()).spawn(move || for j in irx { p.lock().unwrap().insert(j.id, Prog { frac: 0.0, started: true }); let r = pf::pool(|| image_job(&j)); pf::post(move |a| a.img_done(j.id, r, j.raw, j.replace)); }).expect("Thread");
         let p = prog.clone(); std::thread::Builder::new().name("videokompression".into()).spawn(move || for j in vrx {
             while j.set.only_ac && !pf::on_ac() && !j.ctl.cancelled() { std::thread::sleep(std::time::Duration::from_secs(2)); } p.lock().unwrap().insert(j.id, Prog { frac: 0.0, started: true }); let p2 = p.clone(); let id = j.id; let last = Mutex::new(0.0);
             let src = if j.src.exists() { j.src.clone() } else { j.mark.as_deref().and_then(pf::resolve).unwrap_or(j.src.clone()) }; let r = video::compress(&src, &j.tmp, &j.set, j.set.fps, j.secs, j.mix, &j.ctl, &move |f| { p2.lock().unwrap().insert(id, Prog { frac: f, started: true }); let mut l = last.lock().unwrap(); if now() - *l > 0.2 { *l = now(); pf::wake(); } }); pf::post(move |a| { if a.ctls.get(&j.id).is_some_and(|c| !Arc::ptr_eq(c, &j.ctl)) { return; } a.vid_done(j.id, r, j.src, j.tmp, j.mix); }); // Ein abgelöster Auftrag beendet nicht seinen Nachfolger
         }).expect("Thread");
         let last_id = log.iter().map(|e| e.id).max().unwrap_or(0);
-        App { gpu, fonts: Fonts::new(), img, saved: set.clone(), tab: 0, set, store, log, log_dirty: false, stats: std::env::var_os("KNIPS_STATS").is_some(), th, th_from: th, th_to: th, th_t: 0.0, forced: None, sys, fields: HashMap::new(), key_rec: None, keys_off: false, bad_keys: vec![], picks: Default::default(), menu: None, snacks: vec![], uids: 1, mics: vec![], allowed: capture::allowed(), asked: false, pick: None, count: None, rec: None, cards: vec![], edit: None, prog, ctls: HashMap::new(), img_tx, vid_tx, quitting: false, last_id, drag_tmp: vec![], marks: HashMap::new(), drag_ids: vec![], kept: vec![] }
+        App { tray_shut: -9.0, gpu, fonts: Fonts::new(), img, saved: set.clone(), tab: 0, set, store, log, log_dirty: false, stats: std::env::var_os("KNIPS_STATS").is_some(), th, th_from: th, th_to: th, th_t: 0.0, forced: None, sys, fields: HashMap::new(), key_rec: None, keys_off: false, bad_keys: vec![], picks: Default::default(), menu: None, snacks: vec![], uids: 1, mics: vec![], allowed: capture::allowed(), asked: false, pick: None, count: None, rec: None, cards: vec![], edit: None, prog, ctls: HashMap::new(), img_tx, vid_tx, quitting: false, last_id, drag_tmp: vec![], marks: HashMap::new(), drag_ids: vec![], kept: vec![], opening: 0.0 }
     }
     /// Läuft einmal, sobald die Ereignisschleife steht.
     pub fn start(&mut self) {
-        win::status("", 0); if self.allowed { capture::prepare(); } self.resume(); self.apply_keys(); self.log.retain(|e| e.file().is_some_and(|f| !f.starts_with("/Volumes") && f.exists() || f.starts_with("/Volumes"))); if !self.set.general.welcomed || !self.allowed { self.open_main(None); } else { let hidden = std::env::args().any(|a| a == "--hintergrund"); if !hidden && self.set.general.dock { self.open_main(None); } }
+        if self.stats { eprintln!("Aufnahmerecht: {}", self.allowed); } win::status("", 0); if self.allowed { capture::prepare(); } self.resume(); self.apply_keys(); self.log.retain(|e| e.file().is_some_and(|f| f.exists() || pf::away(f))); if !self.set.general.welcomed || !self.allowed { self.open_main(None); } else { let hidden = std::env::args().any(|a| a == "--hintergrund"); if !hidden && self.set.general.dock_always { self.open_main(None); } }
     }
     pub fn uid(&mut self) -> u64 { self.uids += 1; self.uids }
     fn new_id(&mut self) -> u64 { self.last_id = (chrono::Utc::now().timestamp_millis() as u64).max(self.last_id + 1); self.last_id }
@@ -70,14 +72,15 @@ impl App {
     // ---- Fenster --------------------------------------------------------------------------------------------------
     pub fn open_main(&mut self, tab: Option<usize>) { if let Some(t) = tab { self.tab = t; self.fields.clear(); } self.close_tray(); let w = win::find(Kind::Main).unwrap_or_else(|| win::open(self, Kind::Main, rect(200.0, 140.0, 1060.0, 720.0))); w.show(true); }
     pub fn close_window(&mut self, k: Kind) { if k == Kind::Editor { self.edit = None; } self.key_rec = None; self.menu = None; win::close(k); }
-    pub fn close_tray(&mut self) { win::close(Kind::Tray); }
-    pub fn status_clicked(&mut self, _right: bool) {
-        if self.rec.is_some() { return self.stop_rec(false); } if win::find(Kind::Tray).is_some() { return self.close_tray(); }
+    pub fn close_tray(&mut self) { if win::find(Kind::Tray).is_some() { self.tray_shut = crate::ffi::now(); win::close(Kind::Tray); } }
+    /// Klick auf das Symbol in Menüleiste oder Infobereich: links das Hauptfenster, rechts das Schnellmenü. Während einer Aufnahme stoppen beide.
+    pub fn status_clicked(&mut self, right: bool) {
+        if self.rec.is_some() { return self.stop_rec(false); } if !right { return self.open_main(None); } if win::find(Kind::Tray).is_some() { return self.close_tray(); } if crate::ffi::now() - self.tray_shut < 0.35 { return; }
         let (w, h) = (348.0, 470.0); let s = pf::screens(); let b = win::status_rect().unwrap_or(s.first().map_or(Rect::default(), |s| rect(s.r.r() - 40.0, s.r.y, 30.0, 24.0))); let v = s.iter().find(|s| s.r.has(b.center())).map_or(b, |s| s.vis);
-        let x = (b.cx() - w * 0.5).clamp(v.x + 4.0, (v.r() - w - 4.0).max(v.x + 4.0)); let t = win::open(self, Kind::Tray, rect(x, b.b() - 6.0, w, h)); t.show(true);
+        let x = (b.cx() - w * 0.5).clamp(v.x + 4.0, (v.r() - w - 4.0).max(v.x + 4.0)); let y = if b.cy() > v.cy() { v.b().min(b.y) - h + 16.0 } else { b.b() - 6.0 }; let t = win::open(self, Kind::Tray, rect(x, y, w, h)); t.show(true);
     }
     pub fn screens_changed(&mut self) { capture::forget(); if self.allowed { capture::prepare(); } if self.pick.is_some() { self.end_pick(); } self.place_cards(); }
-    pub fn menu_cmd(&mut self, t: u32) { match t { win::M_SETTINGS => self.open_main(Some(1)), win::M_CLOSE => { if let Some(k) = win::all().iter().find(|w| w.win.isKeyWindow()).map(|w| w.kind) { if !k.panel() { self.close_window(k); } } } t if t >= win::M_ACT => if let Some(a) = Action::ALL.get((t - win::M_ACT) as usize) { self.action(*a); }, _ => {} } }
+    pub fn menu_cmd(&mut self, t: u32) { match t { win::M_SETTINGS => self.open_main(Some(1)), win::M_CLOSE => { if let Some(k) = win::all().iter().find(|w| w.is_key()).map(|w| w.kind) { if !k.panel() { self.close_window(k); } } } t if t >= win::M_ACT => if let Some(a) = Action::ALL.get((t - win::M_ACT) as usize) { self.action(*a); }, _ => {} } }
     // ---- Tastenkürzel --------------------------------------------------------------------------------------------------
     pub fn apply_keys(&mut self) {
         self.keys_off = false; if pf::dry() { return; } let p = self.store.dir.join("geliehen.json"); let known: Vec<i32> = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default(); let v = pf::keys::lend(self.set.general.replace_apple, &known);
@@ -98,13 +101,18 @@ impl App {
     }
     /// Fehlt das Aufnahmerecht, führt das Hauptfenster durch die Freigabe.
     fn ready(&mut self) -> bool { if !self.allowed { self.allowed = capture::allowed(); } if !self.allowed { self.ask_right(); self.open_main(Some(0)); } self.allowed }
-    pub fn ask_right(&mut self) { if pf::dry() { return; } if self.asked { pf::open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"); } else { self.asked = true; unsafe { crate::ffi::CGRequestScreenCaptureAccess(); } } }
+    pub fn ask_right(&mut self) { if pf::dry() { return; } pf::ask_right(!std::mem::replace(&mut self.asked, true)); }
     pub fn screen_here(&self) -> pf::Scr { let m = pf::mouse(); let s = pf::screens(); s.iter().find(|s| s.r.has(m)).or(s.first()).cloned().unwrap_or(pf::Scr { id: 0, r: Rect::default(), vis: Rect::default(), scale: 2.0, hz: 60.0, name: String::new() }) }
     // ---- Auswahl ------------------------------------------------------------------------------------------------------------
     pub fn begin(&mut self, video: bool, mode: Mode, bar: bool, clip: bool) {
-        if self.pick.is_some() { return; } let ids: Vec<u32> = pf::screens().iter().map(|s| s.id).collect(); let front = pf::front_app();
+        if self.pick.is_some() { return; }
+        // Wählt der Desktop das Fenster selbst aus, entfällt Knips' eigene Auswahl.
+        if mode == Mode::Window && !bar && pf::own_picker() { self.pick = Some(Pick { video, mode, bar, clip, sel: None, drag: None, wins: capture::windows(), hover: None, front: pf::front_app(), born: now(), wait: false, options: false, shots: vec![] }); return self.commit(mode, Some(0), None, false); }
+        let ids: Vec<u32> = pf::screens().iter().map(|s| s.id).collect(); let front = pf::front_app();
         // Das Fadenkreuz steht sofort; das eingefrorene Bild rutscht darunter, sobald macOS es liefert. Knips' eigene Fenster sind darin ausgeblendet.
-        let freeze = !video && !bar && self.set.shots.freeze; let t = now(); if freeze { let cur = self.set.shots.cursor; capture::displays(ids, cur, win::keep_ids(), move |r| pf::post(move |a| a.frozen(t, r))); }
+        let freeze = !video && !bar && self.set.shots.freeze; let t = now(); if freeze && !pf::ERST_BILD { let cur = self.set.shots.cursor; capture::displays(ids.clone(), cur, win::keep_ids(), move |r| pf::post(move |a| a.frozen(t, r))); }
+        // Ohne durchsichtige Auswahl kommt zuerst das Bild, dann das Fenster darüber.
+        if pf::ERST_BILD { let cur = self.set.shots.cursor && !video; self.opening = t; capture::displays(ids, cur, win::keep_ids(), move |r| pf::post(move |a| { if a.opening != t { return; } a.opening = 0.0; match r { Ok(v) => { a.open_pick(video, mode, bar, clip, front, t, false); if let Some(p) = &mut a.pick { p.shots = v.clone(); } for s in &v { if let Some(w) = win::find(Kind::Overlay(s.display)) { w.backdrop(Some(&s.img)); } } } Err(e) => a.fail(format!("Der Bildschirm ließ sich nicht aufnehmen: {e}")) } })); return; }
         self.open_pick(video, mode, bar, clip, front, t, freeze); if self.stats { eprintln!("Auswahl offen nach {:.0} ms", (now() - t) * 1e3); }
     }
     fn frozen(&mut self, t: f64, r: Result<Vec<Shot>, String>) {
@@ -119,8 +127,8 @@ impl App {
     pub fn end_pick(&mut self) { self.pick = None; for w in win::all() { if matches!(w.kind, Kind::Overlay(_)) { win::close_id(w.id); } } }
     /// Auswahl bestätigen: Foto machen oder Aufnahme starten.
     pub fn commit(&mut self, mode: Mode, target: Option<u32>, region: Option<(u32, Rect)>, no_shadow: bool) {
-        let Some(p) = self.pick.take() else { return }; self.end_pick(); if p.bar { self.set.bar_video = p.video; self.set.bar_target = match mode { Mode::Screen => 0, Mode::Window => 1, Mode::Region => 2 }; }
-        if let Some((d, r)) = region { self.set.last_region = Some((d, r.x, r.y, r.w, r.h)); } let app = |i: Option<u32>| i.and_then(|i| p.wins.iter().find(|w| w.id == i)).map_or(p.front.clone(), |w| w.app.clone()); let delay = if p.bar { if p.video { self.set.videos.delay } else { self.set.shots.delay } } else if p.video { self.set.videos.delay } else { 0 };
+        let Some(mut p) = self.pick.take() else { return }; self.end_pick(); if p.bar { self.set.bar_video = p.video; self.set.bar_target = match mode { Mode::Screen => 0, Mode::Window => 1, Mode::Region => 2 }; }
+        if let Some((d, r)) = region { self.set.last_region = Some((d, r.x, r.y, r.w, r.h)); } let app = |i: Option<u32>| i.and_then(|i| p.wins.iter().find(|w| w.id == i)).map_or(p.front.clone(), |w| w.app.clone()); let delay = if p.bar { if p.video { self.set.videos.delay } else { self.set.shots.delay } } else if p.video { self.set.videos.delay } else { 0 }; if delay > 0 { p.shots.clear(); }
         if p.video {
             let (t, d, at, r, name) = match mode { Mode::Screen => { let d = target.unwrap_or_else(|| self.screen_here().id); (Target::Display(d, None), d, None, None, app(None)) } Mode::Window => { let Some(w) = target.and_then(|i| p.wins.iter().find(|w| w.id == i)) else { return }; let d = pf::screens().iter().find(|s| s.r.has(w.r.center())).map_or(self.screen_here().id, |s| s.id); (Target::Window(w.id), d, Some(w.r.center()), None, w.app.clone()) } Mode::Region => { let Some((d, r)) = region else { return }; (Target::Display(d, Some(r)), d, None, Some(r), app(None)) } };
             let o = self.rec_opt(t); let sr = pf::screens().iter().find(|s| s.id == d).map_or(Rect::default(), |s| s.r); let at = at.unwrap_or(r.map_or(sr.center(), |r| p2(sr.x + r.cx(), sr.y + r.cy()))); return self.countdown(d, at, delay, move |a| a.record(o, d, r, name));
@@ -128,27 +136,27 @@ impl App {
         match mode {
             Mode::Region => { let Some((d, r)) = region else { return }; if let Some(s) = p.shots.iter().find(|s| s.display == d) { if let Some(i) = cut(s, r) { self.take(i, app(None), p.clip); } } else { let at = pf::screens().iter().find(|s| s.id == d).map_or(p2(0.0, 0.0), |s| p2(s.r.x + r.cx(), s.r.y + r.cy())); let clip = p.clip; self.countdown(d, at, delay, move |a| a.shoot_region(d, r, clip)); } }
             Mode::Window => { let Some(i) = target else { return }; let name = app(Some(i)); let (cur, sh, clip) = (self.set.shots.cursor, self.set.shots.shadow != no_shadow, p.clip); let at = p.wins.iter().find(|w| w.id == i).map_or(p2(0.0, 0.0), |w| w.r.center()); self.countdown(self.screen_here().id, at, delay, move |_| capture::window(i, cur, sh, move |r| pf::post(move |a| match r { Ok(i) => a.take(i, name, clip), Err(e) => a.fail(format!("Das Fenster ließ sich nicht aufnehmen: {e}")) }))); }
-            Mode::Screen => { let d = target.unwrap_or_else(|| self.screen_here().id); let clip = p.clip; if let Some(s) = p.shots.iter().find(|s| s.display == d) { let i = CgImg::keep(s.img.0); self.take(i, app(None), clip); } else { let r = pf::screens().iter().find(|s| s.id == d).map_or(Rect::default(), |s| s.r); self.countdown(d, r.center(), delay, move |a| a.shoot(vec![d], None, clip)); } }
+            Mode::Screen => { let d = target.unwrap_or_else(|| self.screen_here().id); let clip = p.clip; if let Some(s) = p.shots.iter().find(|s| s.display == d) { let i = s.img.dup(); self.take(i, app(None), clip); } else { let r = pf::screens().iter().find(|s| s.id == d).map_or(Rect::default(), |s| s.r); self.countdown(d, r.center(), delay, move |a| a.shoot(vec![d], None, clip)); } }
         }
     }
     fn shoot_screens(&mut self, clip: bool) { let ids = pf::screens().iter().map(|s| s.id).collect(); self.shoot(ids, None, clip); }
     fn shoot_region(&mut self, d: u32, r: Rect, clip: bool) { self.shoot(vec![d], Some(r), clip); }
-    fn shoot(&mut self, ids: Vec<u32>, r: Option<Rect>, clip: bool) { let app = pf::front_app(); capture::displays(ids, self.set.shots.cursor, win::keep_ids(), move |x| pf::post(move |a| match x { Ok(v) => for s in v { let i = r.map_or_else(|| Some(CgImg::keep(s.img.0)), |r| cut(&s, r)); if let Some(i) = i { a.take(i, app.clone(), clip); } }, Err(e) => a.fail(format!("Der Bildschirm ließ sich nicht aufnehmen: {e}")) })); }
+    fn shoot(&mut self, ids: Vec<u32>, r: Option<Rect>, clip: bool) { let app = pf::front_app(); capture::displays(ids, self.set.shots.cursor, win::keep_ids(), move |x| pf::post(move |a| match x { Ok(v) => for s in v { let i = r.map_or_else(|| Some(s.img.dup()), |r| cut(&s, r)); if let Some(i) = i { a.take(i, app.clone(), clip); } }, Err(e) => a.fail(format!("Der Bildschirm ließ sich nicht aufnehmen: {e}")) })); }
     /// Zeigt den Countdown und führt danach aus. Ohne Wartezeit sofort.
     pub fn countdown(&mut self, screen: u32, at: P2, secs: u32, act: impl FnOnce(&mut App) + 'static) {
         if secs == 0 { return act(self); } let Some(s) = pf::screens().into_iter().find(|s| s.id == screen) else { return act(self) }; if !pf::dry() { pf::keys::esc(true); } self.count = Some(Count { until: now() + f64::from(secs), total: f64::from(secs), act: Some(Box::new(act)), shown: 0 });
-        win::close(Kind::Frame); let c = p2(at.x.clamp(s.r.x + 130.0, s.r.r() - 130.0), at.y.clamp(s.r.y + 130.0, s.r.b() - 130.0)); let w = win::open(self, Kind::Frame, rect(c.x - 130.0, c.y - 130.0, 260.0, 260.0)); w.show(false); self.open_hud(&s);
+        win::close(Kind::Frame); let c = p2(at.x.clamp(s.r.x + 130.0, s.r.r() - 130.0), at.y.clamp(s.r.y + 130.0, s.r.b() - 130.0)); let w = win::open(self, Kind::Frame, rect(c.x - 130.0, c.y - 130.0, 260.0, 260.0)); w.show(false); self.open_hud(&s, None);
     }
-    pub fn count_step(&mut self) { let Some(c) = &mut self.count else { return }; let left = c.until - now(); let n = left.ceil().max(0.0) as u32; if n != c.shown && n > 0 { c.shown = n; if self.set.general.sounds { pf::play_file("/System/Library/Sounds/Tink.aiff", 0.35); } } if left <= 0.0 { self.count_go(); } }
+    pub fn count_step(&mut self) { let Some(c) = &mut self.count else { return }; let left = c.until - now(); let n = left.ceil().max(0.0) as u32; if n != c.shown && n > 0 { c.shown = n; sound(&self.set, Klang::Tick); } if left <= 0.0 { self.count_go(); } }
     pub fn count_go(&mut self) { if let Some(mut c) = self.count.take() { pf::keys::esc(false); win::close(Kind::Frame); win::close(Kind::Hud); if let Some(f) = c.act.take() { pf::later(f); } } }
     pub fn count_stop(&mut self) { pf::keys::esc(false); self.count = None; win::close(Kind::Frame); win::close(Kind::Hud); }
-    fn open_hud(&mut self, s: &pf::Scr) { win::close(Kind::Hud); let (w, h) = (460.0, 110.0); let v = win::open(self, Kind::Hud, rect(s.vis.cx() - w * 0.5, s.vis.b() - h - 6.0, w, h)); v.show(false); }
+    fn open_hud(&mut self, s: &pf::Scr, keep_off: Option<Rect>) { win::close(Kind::Hud); let (w, h) = (460.0, 110.0); let x = s.vis.cx() - w * 0.5; let Some(r) = [s.vis.b() - h - 6.0, s.vis.y + 6.0].into_iter().map(|y| rect(x, y, w, h)).find(|r| !keep_off.is_some_and(|k| k.hits(*r))) else { return }; let v = win::open(self, Kind::Hud, r); v.show(false); }
     // ---- Foto ablegen ------------------------------------------------------------------------------------------------------------
     /// Nimmt ein fertiges Bild an: Rohfassung sichern, Zwischenablage, Karte, dann Kompression.
     pub fn take(&mut self, img: CgImg, app: String, clip: bool) {
-        seen_sound(&self.set, "Screen Capture"); let id = self.new_id(); let (w, h) = img.size(); let raw = self.store.cache.join(format!("{id}.png")); let base = self.set.target(false, &app, chrono::Local::now()); let after = self.set.after_shot.clone();
+        sound(&self.set, Klang::Foto); let id = self.new_id(); let (w, h) = img.size(); let raw = self.store.cache.join(format!("{id}.png")); let base = self.set.target(false, &app, chrono::Local::now()); let after = self.set.after_shot.clone();
         std::thread::spawn(move || {
-            let r = objc2::rc::autoreleasepool(|_| { let p = img.pix().ok_or("Bild nicht lesbar")?; let b = encode::png(&p, 0)?; std::fs::write(&raw, &b).map_err(|e| format!("Zwischenspeicher: {e}"))?; Ok::<_, String>((p, b)) });
+            let r = pf::pool(|| { let p = img.pix().ok_or("Bild nicht lesbar")?; let b = encode::png(&p, 0)?; std::fs::write(&raw, &b).map_err(|e| format!("Zwischenspeicher: {e}"))?; Ok::<_, String>((p, b)) });
             pf::post(move |a| match r {
                 Err(e) => a.fail(format!("Das Foto ließ sich nicht sichern: {e}")),
                 Ok((p, b)) => {
@@ -200,11 +208,11 @@ impl App {
             let Some(e) = self.entry(id).cloned() else { continue }; let gone = match e.path.as_ref().filter(|p| p.exists()).map(|p| pf::trash(p)) { Some(Err(m)) => { bad = Some(m); continue; } r => r.and_then(Result::ok) };
             if let Some(c) = self.ctls.remove(&id) { c.cancel(); } let t = now(); if let Some(c) = self.cards.iter_mut().find(|c| c.id == id) { c.gone = Some(t); } if self.edit.as_ref().is_some_and(|e| e.id == id) { self.close_window(Kind::Editor); } self.forget(id); n += 1; if let (Some(from), Some(to)) = (gone, e.path.clone()) { back.push((e, from, to)); }
         }
-        if n > 0 { seen_sound(&self.set, "../dock/drag to trash"); self.save(); let t = if n == 1 { "In den Papierkorb gelegt".to_string() } else { format!("{n} Aufnahmen in den Papierkorb gelegt") }; let act = (!back.is_empty()).then(|| ("Widerrufen".to_string(), Box::new(move |a: &mut App| a.bring_back(back)) as Act)); self.snack_act(ic::DELETE, t, false, act); }
+        if n > 0 { sound(&self.set, Klang::Papierkorb); self.save(); let t = if n == 1 { "In den Papierkorb gelegt".to_string() } else { format!("{n} Aufnahmen in den Papierkorb gelegt") }; let act = (!back.is_empty()).then(|| ("Widerrufen".to_string(), Box::new(move |a: &mut App| a.bring_back(back)) as Act)); self.snack_act(ic::DELETE, t, false, act); }
         if let Some(m) = bad { self.fail(format!("Löschen fehlgeschlagen: {m}")); }
     }
     fn bring_back(&mut self, l: Vec<(Entry, PathBuf, PathBuf)>) {
-        for (e, from, to) in l { if to.exists() { self.fail(format!("Zurückholen fehlgeschlagen: „{}“ gibt es dort inzwischen wieder", to.file_name().unwrap_or_default().to_string_lossy())); continue; } if let Err(m) = std::fs::rename(&from, &to) { self.fail(format!("Zurückholen fehlgeschlagen: {m}")); continue; }
+        for (e, from, to) in l { if to.exists() { self.fail(format!("Zurückholen fehlgeschlagen: „{}“ gibt es dort inzwischen wieder", to.file_name().unwrap_or_default().to_string_lossy())); continue; } if let Err(m) = pf::restore(&from, &to) { self.fail(format!("Zurückholen fehlgeschlagen: {m}")); continue; }
             let (id, mix, again) = (e.id, e.mix, e.video && e.state == State::Work); self.log.push(Entry { raw: None, state: State::Done, ..e }); self.log.sort_by_key(|e| std::cmp::Reverse(e.at)); self.log_dirty = true; if again { self.queue_vid(id, mix); } }
     }
     /// Eine Aufnahme landet als Bild in der Zwischenablage, mehrere als Dateien.
@@ -227,7 +235,7 @@ impl App {
     pub fn peek(&mut self, id: u64) { if self.edit.as_ref().is_some_and(|e| e.id == id && e.peek) && win::find(Kind::Editor).is_some() { self.end_peek(); } else { self.open_view(id, true, true); } }
     /// Schließt die Vorschau und gibt der Hauptansicht die Tastatur zurück. Ungesicherte Änderungen gehen dabei nie verloren.
     pub fn end_peek(&mut self) { if self.edit.as_ref().is_some_and(|e| e.unsaved()) { self.keep_edit(); return; } self.close_window(Kind::Editor); if let Some(w) = win::find(Kind::Main).filter(|w| w.visible()) { w.show(true); } }
-    fn keep_edit(&mut self) { if let Some(w) = win::find(Kind::Editor) { w.show(true); } self.snack(ic::SAVE, "Hier ist noch etwas ungesichert: ⌘S sichert, ⌘W verwirft."); }
+    fn keep_edit(&mut self) { if let Some(w) = win::find(Kind::Editor) { w.show(true); } self.snack(ic::SAVE, pf::t("Hier ist noch etwas ungesichert: ⌘S sichert, ⌘W verwirft.")); }
     /// Datei zum Ziehen bereitstellen. Fotos auf Wunsch als PNG, das jedes Programm versteht. Die PNG liegt dauerhaft
     /// im Zielordner, weil Schnittprogramme nur auf Dateien verweisen; wird sie nirgends abgelegt, verschwindet sie wieder.
     pub fn drag_file(&mut self, id: u64) -> Option<PathBuf> { self.drag_files(&[id]).pop().map(|x| x.1) }
@@ -239,7 +247,7 @@ impl App {
         }
         if !todo.is_empty() { if let Err(m) = std::fs::create_dir_all(&d) { self.fail(format!("Ordner nicht anlegbar: {m}")); return vec![]; }
             // Mehrere Fotos wandeln alle Kerne gemeinsam um
-            let n = std::thread::available_parallelism().map_or(4, usize::from).min(todo.len()); let next = std::sync::atomic::AtomicUsize::new(0); let done = Mutex::new(vec![]); std::thread::scope(|s| for _ in 0..n { s.spawn(|| objc2::rc::autoreleasepool(|_| while let Some((id, raw, f, to)) = todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let ok = match raw { Some(r) => std::fs::copy(r, to).is_ok(), None => encode::read(f).and_then(|p| encode::png(&p, 0).ok()).is_some_and(|b| std::fs::write(to, b).is_ok()) }; done.lock().unwrap().push((*id, to.clone(), ok)); })); });
+            let n = std::thread::available_parallelism().map_or(4, usize::from).min(todo.len()); let next = std::sync::atomic::AtomicUsize::new(0); let done = Mutex::new(vec![]); std::thread::scope(|s| for _ in 0..n { s.spawn(|| pf::pool(|| while let Some((id, raw, f, to)) = todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let ok = match raw { Some(r) => std::fs::copy(r, to).is_ok(), None => encode::read(f).and_then(|p| encode::png(&p, 0).ok()).is_some_and(|b| std::fs::write(to, b).is_ok()) }; done.lock().unwrap().push((*id, to.clone(), ok)); })); });
             let mut bad = 0; for (id, to, ok) in done.into_inner().unwrap() { if ok { self.drag_tmp.push(to.clone()); out.push((id, to)); } else { let _ = std::fs::remove_file(&to); bad += 1; } } if bad > 0 { self.fail("Die PNG-Fassung ließ sich nicht schreiben"); } }
         if lost > 0 { self.fail(if lost == 1 { "Die Datei gibt es nicht mehr".to_string() } else { format!("{lost} Dateien gibt es nicht mehr") }); } out.sort_by_key(|x| ids.iter().position(|i| *i == x.0)); out
     }
@@ -253,15 +261,17 @@ impl App {
     pub fn record(&mut self, mut o: record::Opt, screen: u32, region: Option<Rect>, app: String) {
         if self.rec.is_some() { return; } if o.mic.is_some() && record::mic_state() != 3 { if record::mic_state() == 0 { record::ask_mic(move |ok| { let (o, app) = (o.clone(), app.clone()); pf::post(move |a| { let mut o = o; if !ok { o.mic = None; } a.record(o, screen, region, app); }); }); return; } o.mic = None; self.snack(ic::MIC_OFF, "Kein Zugriff auf das Mikrofon. Die Aufnahme läuft ohne."); }
         let id = self.new_id(); o.out = self.store.cache.join(format!("{id}.mp4")); for c in self.ctls.values() { c.hold(true); } self.rec = Some(Session { rec: None, id, app, region, opt: o.clone(), born: now(), stopping: false, ending: false, level: 0.0 }); let Some(s) = pf::screens().into_iter().find(|s| s.id == screen) else { return };
-        if let Some(r) = region { let f = win::open(self, Kind::Frame, rect(s.r.x + r.x, s.r.y + r.y, r.w, r.h).inset(-10.0)); f.show(false); } self.open_hud(&s);
-        let t0 = now(); record::start(o, pf::wake, move |r| pf::post(move |a| match r { Ok(rec) => { if a.stats { eprintln!("Aufnahme läuft nach {:.0} ms", (now() - t0) * 1e3); } seen_sound(&a.set, "begin_record"); match &mut a.rec { Some(s) if s.id == id && !s.stopping => s.rec = Some(rec), _ => { let f = rec.out.clone(); rec.stop(move |_| { let _ = std::fs::remove_file(f); }); if a.rec.as_ref().is_some_and(|s| s.id == id) { a.rec_over(); } } } } Err(e) => { if a.rec.as_ref().is_none_or(|s| s.id != id) { return; } a.rec_over(); a.fail(format!("Die Aufnahme ließ sich nicht starten: {e}")); } }));
+        if let Some(r) = region { let f = win::open(self, Kind::Frame, rect(s.r.x + r.x, s.r.y + r.y, r.w, r.h).inset(-10.0)); f.show(false); }
+        // Wo Knips' Leisten mit aufs Bild kämen, weicht die Anzeige aus oder entfällt; Symbol und Kürzel stoppen die Aufnahme genauso.
+        let area = if pf::OWN_HIDDEN || matches!(o.target, Target::Window(_)) { None } else { Some(region.map_or(s.r, |r| r.off(s.r.x, s.r.y))) }; self.open_hud(&s, area);
+        let t0 = now(); record::start(o, pf::wake, move |r| pf::post(move |a| match r { Ok(rec) => { if a.stats { eprintln!("Aufnahme läuft nach {:.0} ms", (now() - t0) * 1e3); } sound(&a.set, Klang::Start); match &mut a.rec { Some(s) if s.id == id && !s.stopping => s.rec = Some(rec), _ => { let f = rec.out.clone(); rec.stop(move |_| { let _ = std::fs::remove_file(f); }); if a.rec.as_ref().is_some_and(|s| s.id == id) { a.rec_over(); } } } } Err(e) => { if a.rec.as_ref().is_none_or(|s| s.id != id) { return; } a.rec_over(); a.fail(format!("Die Aufnahme ließ sich nicht starten: {e}")); } }));
     }
     fn rec_over(&mut self) { self.rec = None; win::close(Kind::Frame); win::close(Kind::Hud); win::status("", 0); for c in self.ctls.values() { c.hold(false); } }
     pub fn pause_rec(&mut self) { if let Some(r) = self.rec.as_ref().and_then(|s| s.rec.as_ref()) { r.toggle_pause(); } }
     /// Beendet die Aufnahme; `discard` verwirft sie.
     pub fn stop_rec(&mut self, discard: bool) {
         let Some(s) = &mut self.rec else { return }; if s.stopping { return; } s.stopping = true; let Some(rec) = s.rec.take() else { return }; s.ending = true; let (id, app, size, mic) = (s.id, s.app.clone(), rec.size, s.opt.mic.is_some() && s.opt.audio); let f = rec.out.clone(); win::close(Kind::Frame);
-        rec.stop(move |r| pf::post(move |a| { a.rec_over(); seen_sound(&a.set, "end_record"); if discard { let _ = std::fs::remove_file(&f); a.snack(ic::DELETE, "Aufnahme verworfen"); return; } match r { Ok(secs) => a.take_video(id, f, secs, size, app, mic), Err(e) => a.fail(format!("Aufnahme: {e}{}", if f.exists() { format!(" Der Rest liegt unter {}", f.display()) } else { String::new() })) } }));
+        rec.stop(move |r| pf::post(move |a| { a.rec_over(); sound(&a.set, Klang::Ende); if discard { let _ = std::fs::remove_file(&f); a.snack(ic::DELETE, "Aufnahme verworfen"); return; } match r { Ok(secs) => a.take_video(id, f, secs, size, app, mic), Err(e) => a.fail(format!("Aufnahme: {e}{}", if f.exists() { format!(" Der Rest liegt unter {}", f.display()) } else { String::new() })) } }));
     }
     /// Legt die Hardware-Fassung sofort im Zielordner ab; die kleine Fassung ersetzt sie später unter gleichem Namen.
     fn take_video(&mut self, id: u64, f: PathBuf, secs: f64, size: (usize, usize), app: String, two: bool) {
@@ -291,7 +301,7 @@ impl App {
         let t = now(); if self.keys_off && self.key_rec.is_none() { self.apply_keys(); } if t - self.sys.2 > 1.5 && !pf::dry() { let s = (pf::system_dark(), pf::system_accent()); if s != (self.sys.0, self.sys.1) { win::request_all(); } self.sys = (s.0, s.1, t); } if !self.allowed && capture::allowed() { self.allowed = true; win::request_all(); }
         if let Some(s) = &self.rec { let st = s.rec.as_ref().map(|r| (r.time(), r.paused(), r.dead())); if let Some((s, p, dead)) = st { win::status(&fmt_time(s), if p { 2 } else { 1 }); if let Some(e) = dead { eprintln!("Aufnahme endete: {e}"); self.stop_rec(false); } } }
         // Antwortet macOS nicht, wartet Knips nicht ewig.
-        if let Some(s) = self.rec.as_ref().filter(|s| s.rec.is_none() && !s.ending && t - s.born > 8.0) { let quiet = s.stopping; self.rec_over(); if !quiet { self.fail("macOS hat die Aufnahme nicht gestartet. Bitte versuch es noch einmal."); } }
+        if let Some(s) = self.rec.as_ref().filter(|s| s.rec.is_none() && !s.ending && t - s.born > 8.0) { let quiet = s.stopping; self.rec_over(); if !quiet { self.fail(pf::t("macOS hat die Aufnahme nicht gestartet. Bitte versuch es noch einmal.")); } }
         if self.pick.as_ref().is_some_and(|p| p.wait && t - p.born > 1.5) { if let Some(p) = &mut self.pick { p.wait = false; } if let Some(w) = win::find(Kind::Overlay(self.screen_here().id)) { w.show(true); } }
         if self.snacks.iter().any(|s| t > s.until) || !self.prog.lock().unwrap().is_empty() { win::request_all(); } if self.edit.is_none() && self.cards.is_empty() { self.drop_raw(); } if self.set != self.saved || self.log_dirty { self.save(); }
         if self.quitting && self.prog.lock().unwrap().is_empty() && self.rec.is_none() { self.save(); pf::quit_now(); }
@@ -300,8 +310,9 @@ impl App {
     fn resume(&mut self) {
         let todo: Vec<Entry> = self.log.iter().filter(|e| e.state == State::Work).cloned().collect(); for e in todo { if e.video { if e.path.as_ref().is_some_and(|p| p.exists()) { self.queue_vid(e.id, e.mix); } } else if let Some(r) = e.raw.filter(|r| r.exists()) { self.queue_img(e.id, None, r, e.base, e.path); } }
         let known: Vec<PathBuf> = self.log.iter().filter_map(|e| e.raw.clone()).collect(); let Ok(rd) = std::fs::read_dir(&self.store.cache) else { return };
-        for f in rd.flatten().map(|f| f.path()) { if known.contains(&f) { continue; } let n = f.file_stem().unwrap_or_default().to_string_lossy().into_owned(); let is = |x: &str| f.extension().is_some_and(|e| e == x); if is("png") || n.ends_with("-klein") { let _ = std::fs::remove_file(&f); } else if is("mp4") && f.metadata().is_ok_and(|m| m.len() > 4096) { let to = free_path(&self.set.folder(true).join("Gerettete Aufnahme"), "mp4", |_| false); if let Some(d) = to.parent() { let _ = std::fs::create_dir_all(d); } if std::fs::rename(&f, &to).is_ok() { self.snack(ic::RESTART_ALT, "Eine unterbrochene Aufnahme wurde gerettet und liegt im Videoordner"); } } }
+        for f in rd.flatten().map(|f| f.path()) { if known.contains(&f) { continue; } if f.extension().is_some_and(|e| e == "mkv") { std::thread::spawn(move || if let Some(o) = record::rescue(&f) { pf::post(move |a| a.rescued(&o)); }); continue; } let n = f.file_stem().unwrap_or_default().to_string_lossy().into_owned(); let is = |x: &str| f.extension().is_some_and(|e| e == x); if is("png") || n.ends_with("-klein") { let _ = std::fs::remove_file(&f); } else if is("mp4") && f.metadata().is_ok_and(|m| m.len() > 4096) { self.rescued(&f); } }
     }
+    fn rescued(&mut self, f: &Path) { let to = free_path(&self.set.folder(true).join("Gerettete Aufnahme"), "mp4", |_| false); if let Some(d) = to.parent() { let _ = std::fs::create_dir_all(d); } if std::fs::rename(f, &to).or_else(|_| std::fs::copy(f, &to).map(|_| { let _ = std::fs::remove_file(f); })).is_ok() { self.snack(ic::RESTART_ALT, "Eine unterbrochene Aufnahme wurde gerettet und liegt im Videoordner"); } }
     /// true = sofort beenden. Sonst laufen noch Fotos oder eine Aufnahme zu Ende; Videos setzen beim nächsten Start fort.
     pub fn begin_quit(&mut self) -> bool { self.save(); for c in self.ctls.values() { c.cancel(); } let vids: Vec<u64> = self.ctls.keys().copied().collect(); { let mut p = self.prog.lock().unwrap(); for v in &vids { p.remove(v); } } if self.rec.is_some() { self.stop_rec(false); } let wait = self.rec.is_some() || !self.prog.lock().unwrap().is_empty(); self.quitting = wait; !wait }
     pub fn last_words(&mut self) { pf::keys::clear(); if !pf::dry() { pf::keys::lend(false, &[]); let _ = std::fs::remove_file(self.store.dir.join("geliehen.json")); } }
@@ -322,12 +333,9 @@ fn image_job(j: &ImgJob) -> Result<(PathBuf, u64, &'static str), String> {
     let own; let p = match &j.pix { Some(p) => p, None => { own = encode::read(&j.raw).ok_or("Rohfassung nicht lesbar")?; &own } }; let o = encode::best(p, j.shots.format, j.shots.quality, j.shots.effort)?; let d = j.base.parent().ok_or("Kein Zielordner")?; std::fs::create_dir_all(d).map_err(|e| format!("Zielordner: {e}"))?;
     let to = match &j.replace { Some(r) if r.extension().is_some_and(|e| e == o.ext) => { let _ = pf::trash(r); r.clone() } _ => free_path(&j.base, o.ext, |_| false) }; let t = to.with_extension(format!("{}.teil", o.ext)); std::fs::write(&t, &o.bytes).and_then(|()| std::fs::rename(&t, &to)).map_err(|e| { let _ = std::fs::remove_file(&t); format!("Schreiben: {e}") })?; Ok((to, o.bytes.len() as u64, o.note))
 }
-unsafe extern "C" { fn copyfile(from: *const i8, to: *const i8, st: *mut std::ffi::c_void, flags: u32) -> i32; }
 /// Ersetzt `dst` in einem Schritt durch `src` und behält die Zeitstempel. Über Laufwerksgrenzen hinweg wird zuerst daneben kopiert.
 fn swap_in(src: &Path, dst: &Path) -> Result<(), String> {
-    let m = dst.metadata().map_err(|e| e.to_string())?; let t = dst.with_extension("mp4.teil"); if std::fs::rename(src, &t).is_err() { std::fs::copy(src, &t).map_err(|e| { let _ = std::fs::remove_file(&t); e.to_string() })?; let _ = std::fs::remove_file(src); }
-    if let (Ok(f), Ok(mt)) = (std::fs::File::options().write(true).open(&t), m.modified()) { let mut ft = std::fs::FileTimes::new().set_modified(mt); if let Ok(c) = m.created() { use std::os::macos::fs::FileTimesExt; ft = ft.set_created(c); } let _ = f.set_times(ft); }
-    // Finder-Tags, Kommentare und Rechte mitnehmen
-    if let (Ok(a), Ok(b)) = (std::ffi::CString::new(dst.as_os_str().as_encoded_bytes()), std::ffi::CString::new(t.as_os_str().as_encoded_bytes())) { unsafe { copyfile(a.as_ptr(), b.as_ptr(), std::ptr::null_mut(), 5); } }
+    let t = dst.with_extension("mp4.teil"); if std::fs::rename(src, &t).is_err() { std::fs::copy(src, &t).map_err(|e| { let _ = std::fs::remove_file(&t); e.to_string() })?; let _ = std::fs::remove_file(src); }
+    pf::alike(dst, &t);
     std::fs::rename(&t, dst).map_err(|e| e.to_string())
 }

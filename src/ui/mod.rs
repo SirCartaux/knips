@@ -75,6 +75,8 @@ impl Ui {
             keys: vec![], focus: 0, next_focus: 0, edit: Edit::default(), text_evs: vec![], fields: vec![], prev_fields: vec![], ime_rect: Rect::default(), menu_cmds: vec![], zoom_delta: 0.0, wheel_delta: p2(0.0, 0.0), files_over: None, files_drop: None, tip: None, drag_done: None, queue: vec![], wheel_used: false, ripples: HashMap::new(), blocked: false, field_esc: false, keep: false, #[cfg(any(debug_assertions, feature = "probe"))] seen: vec![] }
     }
     pub fn wake_next(&mut self) { self.keep = true; }
+    /// Alle Flächen, die auf die Maus reagieren, in Fensterpunkten.
+    pub fn hit_rects(&self) -> Vec<Rect> { self.prev_hits.iter().chain(&self.hits).map(|h| { let c = [(h.r.x, h.r.y), (h.r.r(), h.r.y), (h.r.x, h.r.b()), (h.r.r(), h.r.b())].map(|(x, y)| h.xf.apply(p2(x, y))); let f = |g: fn(f32, f32) -> f32, v: [f32; 4]| v.into_iter().reduce(g).unwrap_or(0.0); let (xs, ys) = (c.map(|p| p.x), c.map(|p| p.y)); let (x, y) = (f(f32::min, xs), f(f32::min, ys)); rect(x, y, f(f32::max, xs) - x, f(f32::max, ys) - y).and(h.clip) }).filter(|r| r.w > 0.5 && r.h > 0.5).collect() }
     pub fn hit_test(&self, p: P2) -> bool { self.top_hit(p).is_some() }
     /// Nimmt einen Textbefehl aus der Warteschlange (z. B. Pfeiltasten in der Suche), bevor das Feld ihn sieht.
     pub fn take_cmd(&mut self, c: &str) -> bool { if let Some(i) = self.text_evs.iter().position(|e| matches!(e, TextEv::Cmd(x) if x == c)) { self.text_evs.remove(i); true } else { false } }
@@ -160,6 +162,8 @@ impl Ui {
         o
     }
     pub fn over(&self, r: Rect) -> bool { self.inside && self.d.clip().has(self.mouse) && r.has(self.local_mouse()) }
+    /// Wo die Taste herunterging. Die Maus kann im selben Bild schon weiter sein.
+    pub fn down_pos(&self) -> P2 { self.just_down.map_or(self.mouse, |p| p.p) }
     pub fn press_pos(&self) -> Option<P2> { self.press.map(|p| p.p) }
     pub fn drag_id(&self) -> Id { self.press.filter(|p| p.moved).map_or(0, |p| p.id) }
     pub fn clicked_nothing(&self) -> bool { self.just_down.is_some_and(|p| p.id == 0 && p.btn == 0) }
@@ -176,7 +180,7 @@ impl Ui {
     /// Taste ohne Rücksicht auf Umschalter und ohne Wiederholungen.
     pub fn take_key(&mut self, code: u16) -> bool { for k in &mut self.keys { if !k.1 && k.0.code == code { k.1 = true; if !k.0.repeat { return true; } } } false }
     /// Ist die Leertaste gerade losgelassen?
-    pub fn space_up(&self) -> bool { unsafe { !CGEventSourceKeyState(0, kc::SPACE) } }
+    pub fn space_up(&self) -> bool { crate::platform::space_up() }
     pub fn key_any(&mut self, code: u16, m: Mods) -> bool { if !self.is_top() { return false; } for k in &mut self.keys { if !k.1 && k.0.code == code && k.0.mods == m { k.1 = true; return true; } } false }
     // ---- Scrollen ----------------------------------------------------------------------------
     fn wheel(&mut self, dx: f32, dy: f32, precise: bool, ph: Phase) {
@@ -253,4 +257,4 @@ impl Ui {
         }
     }
 }
-#[link(name = "CoreGraphics", kind = "framework")] unsafe extern "C" { fn CGEventSourceKeyState(s: i32, k: u16) -> bool; }
+

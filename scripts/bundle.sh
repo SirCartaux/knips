@@ -8,7 +8,7 @@ V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); A="target/Knips.a
 cp target/release/knips vendor/ffmpeg "$A/Contents/MacOS/"; strip -Sx "$A/Contents/MacOS/knips"
 I=$(mktemp -d)/AppIcon.iconset; mkdir -p $I
 for s in 16 32 128 256 512; do sips -z $s $s assets/icon.png --out $I/icon_${s}x$s.png >/dev/null; d=$((s*2)); sips -z $d $d assets/icon.png --out $I/icon_${s}x$s@2x.png >/dev/null; done
-iconutil -c icns $I -o "$A/Contents/Resources/AppIcon.icns"; cp LICENSE assets/OFL.txt "$A/Contents/Resources/"
+iconutil -c icns $I -o "$A/Contents/Resources/AppIcon.icns"; cp LICENSE THIRD_PARTY.md assets/OFL.txt "$A/Contents/Resources/"; python3 scripts/lizenzen.py aarch64-apple-darwin "$A/Contents/Resources/LIZENZEN.txt" >/dev/null
 cat > "$A/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -23,6 +23,7 @@ cat > "$A/Contents/Info.plist" <<P
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$V</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
 <key>NSHighResolutionCapable</key><true/>

@@ -2,7 +2,7 @@
 name = "knips"
 version = "1.0.0"
 edition = "2024"
-description = "Knips – Bildschirmfotos und Bildschirmaufnahmen mit eigenem Metal-Renderer"
+description = "Knips – Bildschirmfotos und Bildschirmaufnahmen mit eigenem Renderer für macOS, Windows und Linux"
 license = "MIT"
 repository = "https://github.com/SirCartaux/knips"
 
@@ -11,6 +11,35 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = "0.4"
 libc = "0.2"
+libwebp-sys = "0.14"
+oxipng = { version = "10", default-features = false, features = ["parallel", "zopfli"] }
+
+# Fundament für Windows und Linux
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "dx12", "vulkan", "gles", "metal"] }
+swash = "0.2"
+fontdb = "0.24"
+png = "0.18"
+zune-jpeg = "0.5"
+jpeg-encoder = "0.7"
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+trash = "5"
+dirs = "7"
+pollster = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.101"
+windows = { version = "0.101", features = ["Security_Authorization_AppCapabilityAccess", "Win32_System_SystemServices", "Foundation", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "UI_ViewManagement", "Win32_Devices_FunctionDiscovery", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Security", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Variant", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.14", features = ["randr", "shm", "shape", "xfixes", "composite", "damage"] }
+zbus = "5"
+ksni = { version = "0.4", features = ["blocking"] }
+libloading = "0.9"
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = "0.3"
@@ -18,9 +47,24 @@ objc2-core-foundation = "0.3"
 objc2-app-kit = "0.3"
 objc2-metal = "0.3"
 objc2-quartz-core = "0.3"
-jpegxl-sys = { version = "0.14", features = ["vendored"] }
-libwebp-sys = "0.14"
-oxipng = { version = "10", default-features = false, features = ["parallel", "zopfli"] }
+# Nur zum Ausprobieren des anderen Fundaments (Merkmal „port“)
+winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"], optional = true }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "dx12", "vulkan", "gles", "metal"], optional = true }
+swash = { version = "0.2", optional = true }
+fontdb = { version = "0.24", optional = true }
+png = { version = "0.18", optional = true }
+zune-jpeg = { version = "0.5", optional = true }
+jpeg-encoder = { version = "0.7", optional = true }
+arboard = { version = "3", default-features = false, features = ["image-data"], optional = true }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"], optional = true }
+trash = { version = "5", optional = true }
+dirs = { version = "7", optional = true }
+pollster = { version = "1", optional = true }
+
+[build-dependencies]
+jpegxl-src = "0.13"
+cc = "1"
+winresource = "0.1"
 
 [profile.dev]
 opt-level = 1
@@ -35,3 +79,5 @@ debug = "line-tables-only"
 [features]
 # Prüfstand (--script) auch im optimierten Bau
 probe = []
+# Unter macOS das Fundament von Windows und Linux ausprobieren; dort ist es immer aktiv
+port = ["dep:winit", "dep:wgpu", "dep:swash", "dep:fontdb", "dep:png", "dep:zune-jpeg", "dep:jpeg-encoder", "dep:arboard", "dep:rfd", "dep:trash", "dep:dirs", "dep:pollster"]
