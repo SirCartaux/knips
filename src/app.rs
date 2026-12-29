@@ -136,12 +136,12 @@ impl App {
     fn shoot(&mut self, ids: Vec<u32>, r: Option<Rect>, clip: bool) { let app = pf::front_app(); capture::displays(ids, self.set.shots.cursor, win::keep_ids(), move |x| pf::post(move |a| match x { Ok(v) => for s in v { let i = r.map_or_else(|| Some(CgImg::keep(s.img.0)), |r| cut(&s, r)); if let Some(i) = i { a.take(i, app.clone(), clip); } }, Err(e) => a.fail(format!("Der Bildschirm ließ sich nicht aufnehmen: {e}")) })); }
     /// Zeigt den Countdown und führt danach aus. Ohne Wartezeit sofort.
     pub fn countdown(&mut self, screen: u32, at: P2, secs: u32, act: impl FnOnce(&mut App) + 'static) {
-        if secs == 0 { return act(self); } let Some(s) = pf::screens().into_iter().find(|s| s.id == screen) else { return act(self) }; self.count = Some(Count { until: now() + f64::from(secs), total: f64::from(secs), act: Some(Box::new(act)), shown: 0 });
+        if secs == 0 { return act(self); } let Some(s) = pf::screens().into_iter().find(|s| s.id == screen) else { return act(self) }; if !pf::dry() { pf::keys::esc(true); } self.count = Some(Count { until: now() + f64::from(secs), total: f64::from(secs), act: Some(Box::new(act)), shown: 0 });
         win::close(Kind::Frame); let c = p2(at.x.clamp(s.r.x + 130.0, s.r.r() - 130.0), at.y.clamp(s.r.y + 130.0, s.r.b() - 130.0)); let w = win::open(self, Kind::Frame, rect(c.x - 130.0, c.y - 130.0, 260.0, 260.0)); w.show(false); self.open_hud(&s);
     }
     pub fn count_step(&mut self) { let Some(c) = &mut self.count else { return }; let left = c.until - now(); let n = left.ceil().max(0.0) as u32; if n != c.shown && n > 0 { c.shown = n; if self.set.general.sounds { pf::play_file("/System/Library/Sounds/Tink.aiff", 0.35); } } if left <= 0.0 { self.count_go(); } }
-    pub fn count_go(&mut self) { if let Some(mut c) = self.count.take() { win::close(Kind::Frame); win::close(Kind::Hud); if let Some(f) = c.act.take() { pf::later(f); } } }
-    pub fn count_stop(&mut self) { self.count = None; win::close(Kind::Frame); win::close(Kind::Hud); }
+    pub fn count_go(&mut self) { if let Some(mut c) = self.count.take() { pf::keys::esc(false); win::close(Kind::Frame); win::close(Kind::Hud); if let Some(f) = c.act.take() { pf::later(f); } } }
+    pub fn count_stop(&mut self) { pf::keys::esc(false); self.count = None; win::close(Kind::Frame); win::close(Kind::Hud); }
     fn open_hud(&mut self, s: &pf::Scr) { win::close(Kind::Hud); let (w, h) = (460.0, 110.0); let v = win::open(self, Kind::Hud, rect(s.vis.cx() - w * 0.5, s.vis.b() - h - 6.0, w, h)); v.show(false); }
     // ---- Foto ablegen ------------------------------------------------------------------------------------------------------------
     /// Nimmt ein fertiges Bild an: Rohfassung sichern, Zwischenablage, Karte, dann Kompression.

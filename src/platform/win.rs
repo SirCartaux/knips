@@ -146,6 +146,8 @@ impl W {
     fn fake_event(&self) -> Option<Retained<NSEvent>> { if !back() { return None; } let p = self.win.mouseLocationOutsideOfEventStream(); unsafe { msg_send![class!(NSEvent), mouseEventWithType: 6usize, location: p, modifierFlags: 0usize, timestamp: now(), windowNumber: self.win.windowNumber(), context: std::ptr::null::<AnyObject>(), eventNumber: 0isize, clickCount: 1isize, pressure: 1.0f32] } }
     /// Nur für Selbsttests: Ziehen (6) oder Loslassen (2) der Maus, zugestellt nur an Knips selbst.
     #[cfg(any(debug_assertions, feature = "probe"))] pub fn fake_mouse(&self, types: &[usize]) { let p = self.win.mouseLocationOutsideOfEventStream(); for ty in types.iter().copied() { unsafe { let e: Option<Obj> = msg_send![class!(NSEvent), mouseEventWithType: ty, location: p, modifierFlags: 0usize, timestamp: now(), windowNumber: self.win.windowNumber(), context: std::ptr::null::<AnyObject>(), eventNumber: 0isize, clickCount: 1isize, pressure: 0.0f32]; if let Some(e) = e { let a: Obj = msg_send![class!(NSApplication), sharedApplication]; let _: () = msg_send![&*a, postEvent: &*e, atStart: false]; } } } }
+    /// Nur für Selbsttests: Was kostet das aktuelle Bild die Grafikkarte?
+    #[cfg(any(debug_assertions, feature = "probe"))] pub fn gpu_ms(&self, a: &mut App) -> (f64, f64) { let mut u = self.ui.borrow_mut(); let Some(ui) = u.as_mut() else { return (0.0, 0.0) }; std::mem::swap(&mut ui.f, &mut a.fonts); let sc = self.win.backingScaleFactor() as f32; let r = a.gpu.gpu_ms(&ui.d, &mut ui.f, (ui.size.x, ui.size.y), sc, 40); std::mem::swap(&mut ui.f, &mut a.fonts); r }
     pub fn lifted(&self) -> bool { self.view.ivars().lifted.get() }
     pub fn dragging(&self) -> bool { self.view.ivars().dragging.get() }
     #[cfg(any(debug_assertions, feature = "probe"))] pub fn push(&self, e: Ev) { self.view.ev(e); }
@@ -162,7 +164,7 @@ fn image_of(w: usize, h: usize, px: &[u8], pt: NSSize) -> Option<Obj> { unsafe {
 } }
 /// Öffnet ein Fenster (unsichtbar bis `show`). `r` in globalen Punkten.
 pub fn open(a: &App, kind: Kind, r: Rect) -> Rc<W> {
-    let mt = mtm(); let id = NEXT.replace(NEXT.get() + 1); let fr = cocoa(r); let layer = CAMetalLayer::new(); layer.setDevice(Some(&a.gpu.dev)); layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm); layer.setMaximumDrawableCount(3); layer.setFramebufferOnly(true); layer.setOpaque(!kind.panel());
+    let mt = mtm(); let id = NEXT.replace(NEXT.get() + 1); let fr = cocoa(r); let layer = CAMetalLayer::new(); layer.setDevice(Some(&a.gpu.dev)); layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm); layer.setMaximumDrawableCount(if matches!(kind, Kind::Overlay(_)) { 2 } else { 3 }); /* Auswahl: ein Bild weniger Rückstand zum Zeiger (gemessen 35 → 26 ms) */ layer.setFramebufferOnly(true); layer.setOpaque(!kind.panel());
     unsafe { let cs = Cf(CGColorSpaceCreateWithName(kCGColorSpaceSRGB)); set_ref(&*(&*layer as *const CAMetalLayer as *const AnyObject), sel!(setColorspace:), cs.0); }
     let view: Retained<KView> = unsafe { let v = KView::alloc(mt).set_ivars(IV { id, marked: Cell::new(false), q: RefCell::new(vec![]), last_ev: RefCell::new(None), dragging: Cell::new(false), lifted: Cell::new(false) }); msg_send![super(v), initWithFrame: nsrect(rect(0.0, 0.0, r.w, r.h))] };
     // Wurzelebene ist eine schlichte Ebene; Metal liegt darüber, ein eingefrorenes Bild darunter.
@@ -194,7 +196,11 @@ fn frame(id: u64, sync: bool) {
         let t0 = now(); let b = w.view.bounds(); let sc = w.win.backingScaleFactor(); let (bw, bh) = (b.size.width, b.size.height); if bw < 1.0 || bh < 1.0 { return; }
         let ds = w.layer.drawableSize(); let want = (bw * sc, bh * sc); if ds.width != want.0 || ds.height != want.1 { unsafe { let _: () = msg_send![class!(CATransaction), begin]; let _: () = msg_send![class!(CATransaction), setDisableActions: true]; } w.layer.setFrame(b); w.layer.setContentsScale(sc); w.layer.setDrawableSize(S { width: want.0, height: want.1 }); unsafe { let _: () = msg_send![class!(CATransaction), commit]; } }
         run_queue(a); let Some(mut ui) = w.ui.borrow_mut().take() else { return }; let last = w.last.replace(t0); let gap = if last > 0.0 { t0 - last } else { 0.0 };
-        std::mem::swap(&mut ui.f, &mut a.fonts); ui.queue.append(&mut w.view.ivars().q.borrow_mut()); ui.f.scale = sc as f32; ui.size = p2(bw as f32, bh as f32);
+        std::mem::swap(&mut ui.f, &mut a.fonts); ui.queue.append(&mut w.view.ivars().q.borrow_mut());
+        // Auswahl: Position erst jetzt abfragen statt auf Mausereignisse zu warten; die kommen stoßweise, und das Fadenkreuz stockte. Klicks behalten ihren eigenen Punkt.
+        if matches!(w.kind, Kind::Overlay(_)) && !back() && ui.queue.iter().all(|e| matches!(e, Ev::Move(_))) { let (m, r) = (mouse(), w.rect()); let p = p2(m.x - r.x, m.y - r.y); if r.has(m) && (p.x != ui.mouse.x || p.y != ui.mouse.y) { ui.queue.clear(); ui.queue.push(Ev::Move(p)); } }
+        ui.f.scale = sc as f32; ui.size = p2(bw as f32, bh as f32);
+        #[cfg(any(debug_assertions, feature = "probe"))] crate::gfx::metal::AT.store(if matches!(w.kind, Kind::Overlay(_)) { ui.next_x().to_bits() } else { 0 }, std::sync::atomic::Ordering::Relaxed);
         a.frame(&w, &mut ui, t0); let cpu = now() - t0;
         w.layer.setPresentsWithTransaction(sync); let bg = if w.kind.panel() { [0.0; 4] } else { ui.th.bg.arr() }; let Ui { d, f, size, .. } = &mut *ui; if !hidden { a.gpu.present(&mut w.surf.borrow_mut(), &w.layer, d, f, (size.x, size.y), sc as f32, bg, sync); }
         w.text.set(ui.wants_text()); w.ime.set(ui.ime_rect); if ui.inside && (ui.cursor != w.cur.get() || ui.frame % 30 == 0) { w.cur.set(ui.cursor); set_cursor(ui.cursor); }

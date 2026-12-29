@@ -31,6 +31,9 @@ pub struct Gpu {
 }
 /// Je Fenster eigene Instanzpuffer, damit sich verschieden getaktete Fenster nie in die Quere kommen.
 pub struct Surface { bufs: Vec<Buf>, frame: usize, inflight: Arc<AtomicU32> }
+/// Nur für Selbsttests: (Anzeigezeitpunkt, gezeichnete Mausposition) je wirklich gezeigtem Bild.
+#[cfg(any(debug_assertions, feature = "probe"))] pub static SHOWN: std::sync::Mutex<Vec<(f64, f32)>> = std::sync::Mutex::new(vec![]);
+#[cfg(any(debug_assertions, feature = "probe"))] pub static AT: AtomicU32 = AtomicU32::new(0);
 impl Surface {
     pub fn new(g: &Gpu) -> Surface { Surface { bufs: (0..3).map(|_| Gpu::buf(&g.dev, 1024)).collect(), frame: 0, inflight: Arc::new(AtomicU32::new(0)) } }
     /// Kann gerade ein weiteres Bild begonnen werden, ohne zu blockieren?
@@ -84,12 +87,18 @@ impl Gpu {
     }
     pub fn present(&self, sf: &mut Surface, layer: &CAMetalLayer, d: &Draw, f: &mut Fonts, size: (f32, f32), scale: f32, bg: [f32; 4], sync: bool) -> bool {
         let Some(dr) = layer.nextDrawable() else { return false };
+        #[cfg(any(debug_assertions, feature = "probe"))] { let x = f32::from_bits(AT.load(Ordering::Relaxed)); if x > 0.0 { let h = block2::RcBlock::new(move |d: *mut objc2::runtime::AnyObject| { let t: f64 = unsafe { objc2::msg_send![d, presentedTime] }; SHOWN.lock().unwrap().push((t, x)); }); let _: () = unsafe { objc2::msg_send![&*dr, addPresentedHandler: &*h] }; } }
         let t = dr.texture(); let cb = self.encode(sf, d, f, &t, size, scale, bg);
         sf.inflight.fetch_add(1, Ordering::AcqRel); let c = sf.inflight.clone();
         let h = block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| { c.fetch_sub(1, Ordering::AcqRel); });
         unsafe { cb.addCompletedHandler(block2::RcBlock::as_ptr(&h)); }
         if sync { cb.commit(); cb.waitUntilScheduled(); dr.present(); } else { cb.presentDrawable(ProtocolObject::from_ref(&*dr)); cb.commit(); }
         true
+    }
+    /// Nur für Selbsttests: Rechenzeit der Grafikkarte je Bild in ms (Mittel, Höchstwert).
+    #[cfg(any(debug_assertions, feature = "probe"))] pub fn gpu_ms(&self, d: &Draw, f: &mut Fonts, size: (f32, f32), scale: f32, n: usize) -> (f64, f64) {
+        let t = make_tex(&self.dev, MTLPixelFormat::BGRA8Unorm, (size.0 * scale) as usize, (size.1 * scale) as usize, MTLTextureUsage::RenderTarget); let mut s = Surface::new(self); let (mut sum, mut top) = (0.0, 0.0f64);
+        for _ in 0..n { let cb = self.encode(&mut s, d, f, &t, size, scale, [0.0; 4]); cb.commit(); cb.waitUntilCompleted(); let ms = (cb.GPUEndTime() - cb.GPUStartTime()) * 1e3; sum += ms; top = top.max(ms); std::thread::sleep(std::time::Duration::from_millis(6)); } (sum / n as f64, top)
     }
     /// Rendert in einen Speicherbereich (BGRA) – Grundlage der Bildtests.
     pub fn offscreen(&self, d: &Draw, f: &mut Fonts, size: (f32, f32), scale: f32, bg: [f32; 4]) -> (usize, usize, Vec<u8>) {

@@ -140,6 +140,8 @@ impl Ui {
     /// Animiertes Rechteck.
     pub fn glide(&mut self, k: Id, r: Rect, sp: Sp) -> Rect { rect(self.spring(sub(k, 11), r.x, sp), self.spring(sub(k, 12), r.y, sp), self.spring(sub(k, 13), r.w, sp), self.spring(sub(k, 14), r.h, sp)) }
     // ---- Treffertest ------------------------------------------------------------------------
+    /// Nur für Selbsttests: Mausposition, die das kommende Bild zeigen wird.
+    #[cfg(any(debug_assertions, feature = "probe"))] pub fn next_x(&self) -> f32 { self.queue.iter().rev().find_map(|e| if let Ev::Move(p) = e { Some(p.x) } else { None }).unwrap_or(self.mouse.x) }
     pub fn set_layer(&mut self, l: u8) { self.layer = l; self.top_layer = self.top_layer.max(l); }
     /// Meldet die aktuelle Ebene als oberste an.
     pub fn top_up(&mut self) { self.top_layer = self.top_layer.max(self.layer); }
