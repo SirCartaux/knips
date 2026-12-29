@@ -56,7 +56,7 @@ impl App {
     }
     /// Läuft einmal, sobald die Ereignisschleife steht.
     pub fn start(&mut self) {
-        win::status("", 0); if self.allowed { capture::prepare(); } self.resume(); self.apply_keys(); self.log.retain(|e| e.file().is_some_and(|f| f.exists() || pf::away(f))); if !self.set.general.welcomed || !self.allowed { self.open_main(None); } else { let hidden = std::env::args().any(|a| a == "--hintergrund"); if !hidden && self.set.general.dock_always { self.open_main(None); } }
+        if self.stats { eprintln!("Aufnahmerecht: {}", self.allowed); } win::status("", 0); if self.allowed { capture::prepare(); } self.resume(); self.apply_keys(); self.log.retain(|e| e.file().is_some_and(|f| f.exists() || pf::away(f))); if !self.set.general.welcomed || !self.allowed { self.open_main(None); } else { let hidden = std::env::args().any(|a| a == "--hintergrund"); if !hidden && self.set.general.dock_always { self.open_main(None); } }
     }
     pub fn uid(&mut self) -> u64 { self.uids += 1; self.uids }
     fn new_id(&mut self) -> u64 { self.last_id = (chrono::Utc::now().timestamp_millis() as u64).max(self.last_id + 1); self.last_id }
