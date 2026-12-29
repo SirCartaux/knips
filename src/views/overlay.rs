@@ -33,11 +33,11 @@ fn hint(ui: &mut Ui, all: Rect, k: Id, video: bool, mode: Mode) { let age = ui.a
 
 fn region(a: &mut App, ui: &mut Ui, disp: u32, all: Rect, k: Id, base: Resp, bar: bool, video: bool, ok: bool, commit: &mut Option<(Mode, Option<u32>, Option<(u32, Rect)>)>, scale: f32) {
     let th = ui.th; let m = p2(ui.mouse.x.clamp(0.0, all.w), ui.mouse.y.clamp(0.0, all.h)); let mods = ui.mods; let min = 6.0; let p = a.pick.as_mut().unwrap(); let snap = |v: f32| (v * scale).round() / scale;
-    if base.down { p.drag = Some(Grab::New(m)); if bar || p.sel.is_some() { p.sel = None; } }
+    let from = ui.down_pos(); let from = p2(from.x.clamp(0.0, all.w), from.y.clamp(0.0, all.h)); if base.down { p.drag = Some(Grab::New(from)); if bar || p.sel.is_some() { p.sel = None; } }
     let mut sel = p.sel.filter(|s| s.0 == disp).map(|s| s.1);
     // Griffe des stehenden Bereichs (nur mit Leiste)
     if let (true, Some(r)) = (bar, sel) { if !matches!(p.drag, Some(Grab::New(_) | Grab::Slide(..))) {
-        let b = ui.hit(sub(k, 6), r, Cursor::Grab); if b.down { p.drag = Some(Grab::Move(m, r)); } if b.dbl { *commit = Some((Mode::Region, None, Some((disp, r)))); }
+        let b = ui.hit(sub(k, 6), r, Cursor::Grab); if b.down { p.drag = Some(Grab::Move(from, r)); } if b.dbl { *commit = Some((Mode::Region, None, Some((disp, r)))); }
         for (i, (h, v)) in [(-1i8, 0i8), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].into_iter().enumerate() { let c = p2(match h { -1 => r.x, 1 => r.r(), _ => r.cx() }, match v { -1 => r.y, 1 => r.b(), _ => r.cy() }); let q = if h == 0 { rect(r.x + 14.0, c.y - 8.0, (r.w - 28.0).max(0.0), 16.0) } else if v == 0 { rect(c.x - 8.0, r.y + 14.0, 16.0, (r.h - 28.0).max(0.0)) } else { rect(c.x - 14.0, c.y - 14.0, 28.0, 28.0) }; let s = ui.hit(id((k, "griff", i)), q, match (h, v) { (_, 0) => Cursor::ResizeH, (0, _) => Cursor::ResizeV, _ => Cursor::Resize2 }); if s.down { p.drag = Some(Grab::Edge(h, v, r)); } }
     } }
     let down = ui.press_pos().is_some(); let rel = !down && p.drag.is_some();
@@ -67,7 +67,7 @@ fn region(a: &mut App, ui: &mut Ui, disp: u32, all: Rect, k: Id, base: Resp, bar
 fn loupe(a: &mut App, ui: &mut Ui, disp: u32, all: Rect, k: Id, m: P2, scale: f32) {
     if !a.set.shots.loupe { return; } let Some(s) = a.pick.as_ref().and_then(|p| p.shots.iter().find(|s| s.display == disp)).cloned() else { return }; let th = ui.th; let e = ui.enter(sub(k, 0x60), 0.0, Sp::FAST); let (w, h) = s.img.size(); let (cx, cy) = (((m.x * scale) as isize).min(w as isize - 1), ((m.y * scale) as isize).min(h as isize - 1)); const N: isize = 15; let half = N / 2;
     let Some(px) = s.peek(cx - half, cy - half, N as usize) else { ui.wake_next(); return }; let z = 9.0; let d = N as f32 * z; let fx = if m.x + d + 40.0 > all.w { -1.0 } else { 1.0 }; let fy = if m.y + d + 74.0 > all.h { -1.0 } else { 1.0 };
-    let ox = ui.spring(sub(k, 0x61), fx, Sp::STD); let oy = ui.spring(sub(k, 0x62), fy, Sp::STD); let c = p2(m.x + ox * (d * 0.5 + 22.0), m.y + oy * (d * 0.5 + 22.0)); let r = rect(c.x - d * 0.5, c.y - d * 0.5, d, d);
+    let ox = ui.spring(sub(k, 0x61), fx, Sp::STD); let oy = ui.spring(sub(k, 0x62), fy, Sp::STD); let c = p2(m.x + ox * (d * 0.5 + 22.0), m.y + oy * (d * 0.5 + 22.0)); let g = |v: f32| (v * scale).round() / scale; let r = rect(g(c.x - d * 0.5), g(c.y - d * 0.5), d, d); let c = r.center();
     ui.d.push_xf(Xf::about(m, 0.6 + 0.4 * e, 0.0)); let sh = th.shadow; ui.d.shadow(r, d * 0.5, 18.0, 4.0, sh); ui.d.blob(c, d * 0.5 + 6.0, Shape::COOKIE12, Shape::COOKIE12, 0.0, (m.x + m.y) * 0.0015, th.primary); ui.d.push_clip(r, d * 0.5); let mid = s.srgb(cx.max(0) as usize, cy.max(0) as usize).unwrap_or([0; 3]);
     for y in 0..N { for x in 0..N { let v = px[(y * N + x) as usize]; let col = Col { r: f32::from(v[0]) / 255.0, g: f32::from(v[1]) / 255.0, b: f32::from(v[2]) / 255.0, a: 1.0 }; ui.d.rect(rect(r.x + x as f32 * z, r.y + y as f32 * z, z + 0.3, z + 0.3), 0.0, col); } }
     ui.d.pop_clip(); let q = rect(r.x + half as f32 * z, r.y + half as f32 * z, z, z); ui.d.border(q.inset(-1.5), 2.5, 1.5, Col::CLEAR, Col::BLACK.a(0.6)); ui.d.border(q.inset(-0.5), 2.0, 1.2, Col::CLEAR, Col::WHITE);

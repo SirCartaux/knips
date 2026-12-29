@@ -162,6 +162,8 @@ impl Ui {
         o
     }
     pub fn over(&self, r: Rect) -> bool { self.inside && self.d.clip().has(self.mouse) && r.has(self.local_mouse()) }
+    /// Wo die Taste herunterging. Die Maus kann im selben Bild schon weiter sein.
+    pub fn down_pos(&self) -> P2 { self.just_down.map_or(self.mouse, |p| p.p) }
     pub fn press_pos(&self) -> Option<P2> { self.press.map(|p| p.p) }
     pub fn drag_id(&self) -> Id { self.press.filter(|p| p.moved).map_or(0, |p| p.id) }
     pub fn clicked_nothing(&self) -> bool { self.just_down.is_some_and(|p| p.id == 0 && p.btn == 0) }

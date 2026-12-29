@@ -7,7 +7,7 @@ mod app; mod encode; #[allow(dead_code)] mod gfx; mod model; #[allow(dead_code)]
 #[cfg(any(debug_assertions, feature = "probe"))] mod script;
 fn main() {
     let v: Vec<String> = std::env::args().skip(1).collect();
-    #[cfg(any(debug_assertions, feature = "probe"))] if v.first().is_some_and(|a| a == "--script") { let s = v[1..].join(" "); let a = Box::new(app::App::new()); platform::win::run(a, move |a| { a.start(); script::run(&s); }); return; }
+    #[cfg(any(debug_assertions, feature = "probe"))] if v.first().is_some_and(|a| a == "--script") { let s = v[1..].join(" "); #[cfg(not(mac))] if platform::single() { return; } let a = Box::new(app::App::new()); platform::win::run(a, move |a| { a.start(); script::run(&s); }); return; }
     #[cfg(not(mac))] if platform::single() { return; }
     let _ = v; platform::win::run(Box::new(app::App::new()), app::App::start);
 }

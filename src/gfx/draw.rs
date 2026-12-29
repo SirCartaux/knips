@@ -57,7 +57,8 @@ impl Draw {
         let w = if x.rot == 0.0 { rect(a.x, a.y, r.w * x.s, r.h * x.s) } else { self.clip() };
         let (pr, prad) = *self.clips.last().unwrap(); let n = pr.and(w);
         // Rundung nur behalten, wenn die neue Fläche die engere ist.
-        let rad = if n == w { radius * x.s } else if n == pr { prad } else { radius.min(prad) * x.s };
+        let same = |a: Rect, b: Rect| (a.x - b.x).abs().max((a.y - b.y).abs()).max((a.w - b.w).abs()).max((a.h - b.h).abs()) < 0.01;
+        let rad = if same(n, w) { radius * x.s } else if same(n, pr) { prad } else { radius.min(prad) * x.s };
         self.clips.push((n, rad.min(n.w * 0.5).min(n.h * 0.5)));
     }
     pub fn pop_clip(&mut self) { if self.clips.len() > 1 { self.clips.pop(); } }

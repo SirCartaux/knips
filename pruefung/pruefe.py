@@ -51,7 +51,7 @@ def combo(*k):
     for n in k: key(n, True); time.sleep(0.03)
     for n in reversed(k): key(n, False); time.sleep(0.03)
 def drag(a, b, steps=14, hold=0.12):
-    move(*a); time.sleep(0.15); button(True); time.sleep(0.05)
+    move(*a); time.sleep(0.5); button(True); time.sleep(0.05)
     for i in range(1, steps + 1): move(a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps); time.sleep(0.016)
     time.sleep(hold); button(False)
 def click(x, y): move(x, y); time.sleep(0.15); button(True); time.sleep(0.05); button(False)
@@ -102,7 +102,7 @@ class Fenster:
     def __init__(self):
         self.root = TkinterDnD.Tk(); r = self.root; r.title("Prüffenster"); r.geometry(f"{self.W}x{self.H}+{self.X}+{self.Y}"); r.configure(bg="white"); c = self.c = tk.Canvas(r, width=self.W, height=self.H, highlightthickness=0); c.pack()
         for i, f in enumerate(FARBEN): x, y = i % 2 * self.W / 2, i // 2 * self.H / 2; c.create_rectangle(x, y, x + self.W / 2, y + self.H / 2, fill=f, width=0)
-        self.ball = c.create_oval(0, 0, 40, 40, fill="white", width=0); self.drops = []; c.drop_target_register(DND_FILES); c.dnd_bind("<<Drop>>", self.drop); self.keys = []; r.bind("<Key>", lambda e: self.keys.append(e.keysym)); self.tick()
+        self.ball = c.create_oval(0, 0, 40, 40, fill="white", width=0); self.drops = []; c.drop_target_register(DND_FILES); c.dnd_bind("<<Drop>>", self.drop); r.attributes("-topmost", True); r.lift(); self.keys = []; r.bind("<Key>", lambda e: self.keys.append(e.keysym)); self.tick()
     def drop(self, e): self.drops += [Path(p) for p in self.root.tk.splitlist(e.data)]; return e.action
     def tick(self): t = time.time(); x = self.W / 2 + math.cos(t * 3) * 180; y = self.H / 2 + math.sin(t * 3) * 12; self.c.coords(self.ball, x - 20, y - 20, x + 20, y + 20); self.root.after(16, self.tick)
     @property
@@ -119,7 +119,7 @@ TESTS = []
 
 @test("Start, Infobereich und Kürzel")
 def t_start(k, f):
-    time.sleep(2); r = k("kuerzel"); shot("01-start"); assert "abgelehnt: []" in r, r
+    time.sleep(2); r = k("kuerzel"); shot("01-start"); assert "abgelehnt: []" in r, r; k("zu"); k.wait("Hauptfenster zu", lambda: "Main" not in k.windows())
 @test("Bereich über Tastenkürzel, Maße und Farben stimmen")
 def t_region(k, f):
     n = k.count(); x, y = f.at; combo("alt", "shift", "4"); k.wait("Auswahl", lambda: "Overlay" in k.windows()); time.sleep(0.6); move(x + 20, y + 20); time.sleep(0.3); button(True)
@@ -178,7 +178,24 @@ def t_main(k, f):
     k("main 0"); time.sleep(1.5); shot("09-haupt"); k(f"bild haupt {OUT / '09-haupt-innen.png'}"); k("editor 0"); time.sleep(2.5); shot("10-editor"); assert "Editor" in k.windows(); k("taste editor 49 -"); time.sleep(1.2); shot("11-editor-laeuft"); k("zu")
 @test("Papierkorb und Rückgängig", "immer")
 def t_trash(k, f):
-    foto(k, 100, 130, 200, 150); time.sleep(0.5); k("leerlauf", 60); p = k.file(); n = k.count(); k("loesche 0"); time.sleep(1.5); assert k.count() == n - 1 and not p.exists(), "nicht gelöscht"; k("main 0"); time.sleep(0.8); k("klick haupt Rückgängig"); k.wait("Rückgängig", lambda: k.count() == n and p.exists(), 6); k("zu")
+    foto(k, 100, 130, 200, 150); time.sleep(0.5); k("leerlauf", 60); p = k.file(); n = k.count(); k("loesche 0"); time.sleep(1.5); assert k.count() == n - 1 and not p.exists(), "nicht gelöscht"; k("main 0"); time.sleep(0.8); k("klick haupt Widerrufen"); k.wait("Rückgängig", lambda: k.count() == n and p.exists(), 6); k("zu")
+if WIN:
+    class NI(ctypes.Structure): _fields_ = [("size", wintypes.DWORD), ("hwnd", wintypes.HWND), ("id", wintypes.UINT), ("guid", ctypes.c_byte * 16)]
+    def symbol():
+        """Mitte des Knips-Symbols im Infobereich. Windows versteckt neue Symbole; hier wird es wie in den Einstellungen sichtbar geschaltet."""
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\NotifyIconSettings") as o:
+            for i in range(winreg.QueryInfoKey(o)[0]):
+                with winreg.OpenKey(o, winreg.EnumKey(o, i), 0, winreg.KEY_READ | winreg.KEY_WRITE) as q:
+                    try: p = winreg.QueryValueEx(q, "ExecutablePath")[0]
+                    except OSError: continue
+                    if p.lower().endswith("knips.exe"): winreg.SetValueEx(q, "IsPromoted", 0, winreg.REG_DWORD, 1)
+        time.sleep(2); U.FindWindowW.restype = wintypes.HWND; n = NI(); n.size = ctypes.sizeof(NI); n.hwnd = U.FindWindowW("KnipsInfo", None); n.id = 1; r = wintypes.RECT(); e = ctypes.windll.shell32.Shell_NotifyIconGetRect(ctypes.byref(n), ctypes.byref(r)); assert e == 0, f"Symbol nicht gefunden ({e & 0xFFFFFFFF:x})"; print("    Symbol", (r.left, r.top, r.right, r.bottom)); return (r.left + r.right) // 2, (r.top + r.bottom) // 2
+    def rechts(x, y): move(x, y); time.sleep(0.3); send(IN(0, IU(mi=MI(0, 0, 0, 8, 0, 0)))); time.sleep(0.05); send(IN(0, IU(mi=MI(0, 0, 0, 16, 0, 0))))
+    @test("Symbol im Infobereich: Klick öffnet Knips, Rechtsklick das Schnellmenü")
+    def t_icon(k, f):
+        k("zu"); k.wait("Hauptfenster zu", lambda: "Main" not in k.windows()); x, y = symbol(); shot("12-symbol"); click(x, y); k.wait("Hauptfenster", lambda: "Main" in k.windows(), 5); time.sleep(0.5); shot("12-klick"); k("zu"); k.wait("Hauptfenster zu", lambda: "Main" not in k.windows())
+        rechts(x, y); k.wait("Schnellmenü", lambda: "Tray" in k.windows(), 5); time.sleep(0.8); shot("12-rechtsklick"); click(x, y); k.wait("Hauptfenster statt Schnellmenü", lambda: "Main" in k.windows() and "Tray" not in k.windows(), 5); k("zu")
 @test("Zweiter Start gibt den Auftrag weiter")
 def t_second(k, f):
     r = subprocess.run([str(KNIPS), "--bereich"], env=dict(os.environ, KNIPS_DATA_DIR=str(DATA)), timeout=20); assert r.returncode == 0; k.wait("Auswahl", lambda: "Overlay" in k.windows(), 6); combo("esc"); time.sleep(0.6)
@@ -195,6 +212,7 @@ def w_video(k, f):
 @test("Portal: Leiste", "wayland")
 def w_bar(k, f):
     k("aktion Toolbar"); k.wait("Leiste", lambda: "Overlay" in k.windows(), 15); time.sleep(1.2); shot("04-leiste"); k("taste auswahl 53 -"); k.wait("Ende der Leiste", lambda: "Overlay" not in k.windows(), 4)
+if WAY: TESTS.sort(key=lambda t: not t[0].startswith("Portal"))  # Hauptfenster und Papierkorb brauchen schon Aufnahmen
 def main(f):
     k = None; ok = False
     try:
