@@ -75,7 +75,7 @@ impl App {
     pub fn status_clicked(&mut self, _right: bool) {
         if self.rec.is_some() { return self.stop_rec(false); } if win::find(Kind::Tray).is_some() { return self.close_tray(); }
         let (w, h) = (348.0, 470.0); let s = pf::screens(); let b = win::status_rect().unwrap_or(s.first().map_or(Rect::default(), |s| rect(s.r.r() - 40.0, s.r.y, 30.0, 24.0))); let v = s.iter().find(|s| s.r.has(b.center())).map_or(b, |s| s.vis);
-        let x = (b.cx() - w * 0.5).clamp(v.x + 4.0, (v.r() - w - 4.0).max(v.x + 4.0)); let t = win::open(self, Kind::Tray, rect(x, b.b() - 6.0, w, h)); t.show(true);
+        let x = (b.cx() - w * 0.5).clamp(v.x + 4.0, (v.r() - w - 4.0).max(v.x + 4.0)); let y = if b.cy() > v.cy() { v.b().min(b.y) - h + 16.0 } else { b.b() - 6.0 }; let t = win::open(self, Kind::Tray, rect(x, y, w, h)); t.show(true);
     }
     pub fn screens_changed(&mut self) { capture::forget(); if self.allowed { capture::prepare(); } if self.pick.is_some() { self.end_pick(); } self.place_cards(); }
     pub fn menu_cmd(&mut self, t: u32) { match t { win::M_SETTINGS => self.open_main(Some(1)), win::M_CLOSE => { if let Some(k) = win::all().iter().find(|w| w.is_key()).map(|w| w.kind) { if !k.panel() { self.close_window(k); } } } t if t >= win::M_ACT => if let Some(a) = Action::ALL.get((t - win::M_ACT) as usize) { self.action(*a); }, _ => {} } }

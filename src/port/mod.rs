@@ -1,8 +1,8 @@
 //! Dienste des Systems für Windows und Linux: Dateien, Zwischenablage, Töne, Dialoge, Bildschirme. Was sich je System unterscheidet, liegt in `sys`.
 pub mod keys;
 pub mod win;
-#[cfg(windows)] #[path = "sys_win.rs"] pub mod sys;
-#[cfg(target_os = "linux")] #[path = "sys_linux.rs"] pub mod sys;
+#[cfg(windows)] #[path = "windows/mod.rs"] pub mod sys;
+#[cfg(target_os = "linux")] #[path = "linux/mod.rs"] pub mod sys;
 #[cfg(target_os = "macos")] #[path = "sys_probe.rs"] pub mod sys;
 use crate::{app::App, gfx::{rect, Col, Rect, P2, p2}};
 use crate::ffi::now;
@@ -107,6 +107,21 @@ pub fn pick_folder(w: &win::W, dir: &Path, then: impl FnOnce(&mut App, PathBuf) 
 pub fn save_as(name: &str, then: impl FnOnce(&mut App, PathBuf) + 'static) { let mut d = rfd::FileDialog::new().set_file_name(name).set_directory(media(false)).set_title("Kopie sichern"); if let Some((_, e)) = name.rsplit_once('.') { d = d.add_filter(e.to_uppercase(), &[e]); } if let Some(w) = win::find(win::Kind::Main).or_else(|| win::find(win::Kind::Editor)) { d = d.set_parent(&*w.win); } dialog(d, rfd::FileDialog::save_file, then); }
 /// Meldung ohne Oberfläche, wenn Knips gar nicht erst starten kann.
 pub fn alarm(s: &str) { eprintln!("{s}"); if !dry() { rfd::MessageDialog::new().set_title("Knips").set_description(s).set_level(rfd::MessageLevel::Error).show(); } }
+
+// ---- Infobereich und Aufträge von außen -------------------------------------------------------------------------
+/// Klick auf das Symbol. Hat derselbe Klick das Schnellmenü eben erst geschlossen, bleibt es zu.
+pub fn tray_click(right: bool) { post(move |a| if now() - win::tray_shut() > 0.35 { a.status_clicked(right); }); }
+/// Symbol als RGBA: das Logo, während einer Aufnahme ein roter Knopf, in der Pause ein gelber.
+pub fn tray_icon(n: usize, mode: u8) -> Vec<u8> {
+    if mode == 0 { if let Some(p) = crate::gfx::bilder::decode(include_bytes!("../../assets/symbol-64.png")) { let k = p.w as f32 / n as f32; let mut o = Vec::with_capacity(n * n * 4); for y in 0..n { for x in 0..n { let (mut c, mut m) = ([0u32; 4], 0u32); for j in (y as f32 * k) as usize..(((y + 1) as f32 * k).ceil() as usize).min(p.h) { for i in (x as f32 * k) as usize..(((x + 1) as f32 * k).ceil() as usize).min(p.w) { let q = &p.px[(j * p.w + i) * 4..][..4]; let a = u32::from(q[3]); for t in 0..3 { c[t] += u32::from(q[t]) * a; } c[3] += a; m += 1; } } let a = c[3].max(1); o.extend([(c[0] / a) as u8, (c[1] / a) as u8, (c[2] / a) as u8, (c[3] / m.max(1)) as u8]); } } return o; } }
+    let h = n as f32 / 2.0; let col = if mode == 1 { [226u8, 52, 45] } else { [240, 160, 30] }; (0..n * n).flat_map(|i| { let (x, y) = ((i % n) as f32 + 0.5 - h, (i / n) as f32 + 0.5 - h); let a = (h - (x * x + y * y).sqrt()).clamp(0.0, 1.0); let q = 0.36 * h; let inn = if mode == 1 { (q - x.abs().max(y.abs()) + 0.5).clamp(0.0, 1.0) } else { ((q + 0.5 - y.abs()).clamp(0.0, 1.0)) * ((0.14 * h + 0.5 - (x.abs() - 0.26 * h).abs()).clamp(0.0, 1.0)) }; let f = |v: u8| (f32::from(v) + (255.0 - f32::from(v)) * inn) as u8; [f(col[0]), f(col[1]), f(col[2]), (a * 255.0) as u8] }).collect()
+}
+const CLI: [(&str, crate::model::Action); 10] = { use crate::model::Action as A; [("--bereich", A::Region), ("--fenster", A::Window), ("--bildschirm", A::Screen), ("--leiste", A::Toolbar), ("--aufnehmen", A::RecordRegion), ("--aufnehmen-bildschirm", A::RecordScreen), ("--bereich-kopieren", A::RegionClip), ("--bildschirm-kopieren", A::ScreenClip), ("--pause", A::Pause), ("--wiederholen", A::Repeat)] };
+/// Auftrag aus der Befehlszeile: 0 = Fenster öffnen, 1 = nichts, ab 2 eine Aktion.
+fn order() -> u32 { std::env::args().skip(1).find_map(|a| if a == "--hintergrund" { Some(1) } else { CLI.iter().position(|c| c.0 == a).map(|i| i as u32 + 2) }).unwrap_or(0) }
+pub fn command(n: u32) { post(move |a| match n { 0 => a.open_main(None), 1 => {} n => if let Some(c) = CLI.get(n as usize - 2) { a.action(c.1); } }); }
+/// Läuft Knips schon, übernimmt es den Auftrag, und dieser zweite Start endet hier.
+pub fn single() -> bool { if dry() { return false; } let n = order(); if sys::hand_over(n) { return true; } if n > 1 { command(n); } false }
 
 // ---- System ----------------------------------------------------------------------------------------------------
 /// Bildschirm in globalen Punkten. Der Ursprung liegt auf seiner Pixelposition, die Größe ist durch den Maßstab geteilt; so bleibt jeder Punkt eindeutig.

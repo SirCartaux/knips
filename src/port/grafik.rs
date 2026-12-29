@@ -8,7 +8,7 @@ use wgpu::*;
 #[derive(Clone)] pub struct Texture { pub t: wgpu::Texture, bind: BindGroup }
 pub struct SendTex(pub Texture);
 pub struct SendDev(pub Device);
-fn tex(dev: &wgpu::Device, f: TextureFormat, w: usize, h: usize, usage: TextureUsages) -> wgpu::Texture { dev.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2, format: f, usage, view_formats: &[] }) }
+fn tex(dev: &wgpu::Device, f: TextureFormat, w: usize, h: usize, usage: TextureUsages) -> wgpu::Texture { dev.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2, format: f, usage, view_formats: &[], texture_binding_view_dimension: None }) }
 pub fn upload(q: &Queue, t: &wgpu::Texture, y: usize, w: usize, h: usize, bpr: usize, px: &[u8]) { q.write_texture(TexelCopyTextureInfo { texture: t, mip_level: 0, origin: Origin3d { x: 0, y: y as u32, z: 0 }, aspect: TextureAspect::All }, px, TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr as u32), rows_per_image: None }, Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }); }
 impl Device {
     fn bind(&self, t: wgpu::Texture) -> Texture { let v = t.create_view(&Default::default()); let bind = self.d.create_bind_group(&BindGroupDescriptor { label: None, layout: &self.bild, entries: &[BindGroupEntry { binding: 0, resource: BindingResource::TextureView(&v) }] }); Texture { t, bind } }

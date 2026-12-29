@@ -42,18 +42,18 @@ impl Action {
 pub struct Combo { pub code: u16, pub cmd: bool, pub shift: bool, pub alt: bool, pub ctrl: bool, pub ch: String }
 impl Combo {
     pub fn new(code: u16, m: &str, ch: &str) -> Combo { Combo { code, cmd: m.contains('c'), shift: m.contains('s'), alt: m.contains('a'), ctrl: m.contains('t'), ch: ch.into() } }
-    #[cfg(not(mac))] pub fn text(&self) -> String { let mut o = String::new(); for (on, n) in [(self.cmd, "Strg+"), (self.ctrl, if cfg!(windows) { "Win+" } else { "Super+" }), (self.alt, "Alt+"), (self.shift, "Umschalt+")] { if on { o.push_str(n); } } o + &self.ch.to_uppercase() }
+    #[cfg(not(mac))] pub fn text(&self) -> String { let mut o = String::new(); for (on, n) in [(self.cmd, "Strg+"), (self.ctrl, if cfg!(windows) { "Win+" } else { "Super+" }), (self.shift, "Umschalt+"), (self.alt, "Alt+")] { if on { o.push_str(n); } } o + &self.ch.to_uppercase() }
     #[cfg(mac)] pub fn text(&self) -> String { format!("{}{}{}{}{}", if self.ctrl { "⌃" } else { "" }, if self.alt { "⌥" } else { "" }, if self.shift { "⇧" } else { "" }, if self.cmd { "⌘" } else { "" }, if self.ch.chars().count() == 1 { self.ch.to_uppercase() } else { self.ch.clone() }) }
 }
 /// Apples Belegung (⇧⌘3/4/5). Nur sinnvoll, wenn Knips sie übernehmen darf.
 pub fn apple_keys() -> Vec<(Action, Combo)> { vec![(Action::Screen, Combo::new(20, "cs", "3")), (Action::Region, Combo::new(21, "cs", "4")), (Action::Toolbar, Combo::new(23, "cs", "5")), (Action::RecordRegion, Combo::new(22, "cs", "6")), (Action::ScreenClip, Combo::new(20, "cst", "3")), (Action::RegionClip, Combo::new(21, "cst", "4"))] }
 /// Vorgabe: ⇧⌥4 sofort ein Bereich, ⇧⌥5 die Leiste mit allen Möglichkeiten; 3 und 6 passend dazu. Apples Kürzel bleiben frei.
-pub fn own_keys() -> Vec<(Action, Combo)> { apple_keys().into_iter().map(|(a, mut c)| { c.cmd = false; c.alt = true; (a, c) }).collect() }
+pub fn own_keys() -> Vec<(Action, Combo)> { apple_keys().into_iter().map(|(a, mut c)| { c.cmd = !cfg!(mac) && c.ctrl; c.ctrl &= cfg!(mac); c.alt = true; (a, c) }).collect() }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)] #[serde(default)]
 pub struct General { pub welcomed: bool, pub login: bool, /// Auch ohne offenes Fenster im Dock; hieß früher `dock` und war an
     pub dock_always: bool, pub sounds: bool, pub replace_apple: bool, pub keys: Vec<(Action, Combo)>, pub theme: ThemeMode, pub accent: Accent, pub animations: bool }
-impl Default for General { fn default() -> Self { General { welcomed: false, login: false, dock_always: false, sounds: true, replace_apple: false, keys: own_keys(), theme: ThemeMode::System, accent: Accent::System, animations: true } } }
+impl Default for General { fn default() -> Self { General { welcomed: false, login: false, dock_always: !cfg!(mac), sounds: true, replace_apple: false, keys: own_keys(), theme: ThemeMode::System, accent: Accent::System, animations: true } } }
 #[derive(Clone, PartialEq, Serialize, Deserialize)] #[serde(default)]
 pub struct Shots { pub folder: Option<String>, pub format: ImgFormat, pub quality: ImgQuality, pub effort: Effort, pub cursor: bool, pub shadow: bool, pub freeze: bool, pub loupe: bool, pub delay: u32 }
 impl Default for Shots { fn default() -> Self { Shots { folder: None, format: ImgFormat::Auto, quality: ImgQuality::Smart, effort: Effort::Hard, cursor: false, shadow: true, freeze: true, loupe: true, delay: 0 } } }

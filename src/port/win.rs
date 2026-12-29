@@ -114,6 +114,12 @@ fn kept(k: Kind) -> Option<Rect> { let v: std::collections::HashMap<String, [f32
 fn keep(w: &W) { if dry() || w.kind.panel() || !w.shown.get() || w.win.is_maximized() || w.win.is_minimized() == Some(true) { return; } let p = places().0.join("fenster.json"); let mut v: std::collections::HashMap<String, [f32; 4]> = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default(); let mut q = w.px(); if let Ok(o) = w.win.outer_position() { (q[0], q[1]) = (o.x, o.y); } let r = from_px(q); v.insert(format!("{:?}", w.kind), [r.x, r.y, r.w, r.h]); let _ = std::fs::write(p, serde_json::to_vec(&v).unwrap_or_default()); }
 pub fn close(k: Kind) { if let Some(w) = find(k) { close_id(w.id); } }
 pub fn close_id(id: u64) { let w = WINS.with_borrow_mut(|v| v.iter().position(|w| w.id == id).map(|i| v.remove(i))); if let Some(w) = w { keep(&w); w.win.set_visible(false); w.shown.set(false); *w.out.borrow_mut() = Out::None; DROP.with_borrow_mut(|d| d.push(BACKDROP + id as Tex)); sys::gone(&w.win); } }
+/// Wo die Maustaste zuletzt gedrückt wurde, in Pixeln.
+pub fn press_at() -> (i32, i32) { *PRESS.lock().unwrap() }
+static PRESS: Mutex<(i32, i32)> = Mutex::new((0, 0));
+static SHUT: Mutex<f64> = Mutex::new(-9.0);
+/// Wann das Schnellmenü zuletzt durch einen Klick daneben zuging.
+pub fn tray_shut() -> f64 { *SHUT.lock().unwrap() }
 thread_local! { static DROP: RefCell<Vec<Tex>> = const { RefCell::new(vec![]) }; }
 fn refresh(l: &ActiveEventLoop) -> bool {
     let first = l.primary_monitor(); let mut v: Vec<(Scr, [i32; 4])> = l.available_monitors().filter(|m| m.size().width > 0).map(|m| {
@@ -196,7 +202,7 @@ fn event(w: &Rc<W>, e: WindowEvent) {
         WindowEvent::Resized(_) => { w.want.set(true); if w.shown.get() && !w.kind.panel() { frame(w); } }
         WindowEvent::ScaleFactorChanged { mut inner_size_writer, .. } => { if w.kind.panel() { let p = px_of(w.place.get()); let _ = inner_size_writer.request_inner_size(PhysicalSize::new(p[2].max(1) as u32, p[3].max(1) as u32)); } w.request(); }
         WindowEvent::RedrawRequested => { w.request(); } WindowEvent::Occluded(o) => { w.covered.set(o); if !o { w.request(); } } WindowEvent::ThemeChanged(_) => { w.dress(); w.request(); }
-        WindowEvent::Focused(f) => { if !f { MODS.set(Mods::default()); SPACE.store(false, Ordering::Relaxed); w.ev(Ev::Mods(Mods::default())); if w.kind == Kind::Tray && w.shown.get() && !back() { later(App::close_tray); } } w.request(); }
+        WindowEvent::Focused(f) => { if !f { MODS.set(Mods::default()); SPACE.store(false, Ordering::Relaxed); w.ev(Ev::Mods(Mods::default())); if w.kind == Kind::Tray && w.shown.get() && !back() { *SHUT.lock().unwrap() = now(); later(App::close_tray); } } w.request(); }
         WindowEvent::ModifiersChanged(m) => { let s = m.state(); let m = Mods { cmd: s.contains(ModifiersState::CONTROL), shift: s.contains(ModifiersState::SHIFT), alt: s.contains(ModifiersState::ALT), ctrl: s.contains(ModifiersState::SUPER) }; MODS.set(m); w.ev(Ev::Mods(m)); }
         WindowEvent::KeyboardInput { event: e, is_synthetic: false, .. } => { if e.physical_key == PhysicalKey::Code(KeyCode::Space) { SPACE.store(e.state == ElementState::Pressed, Ordering::Relaxed); } let rec = with_app(|a| a.key_rec.is_some()).unwrap_or(false); key(w, &e, rec); }
         WindowEvent::Ime(Ime::Commit(t)) => { w.ev(Ev::Marked(String::new())); w.ev(Ev::Text(t)); } WindowEvent::Ime(Ime::Preedit(t, _)) => { if w.text.get() { w.ev(Ev::Marked(t)); } }
@@ -204,7 +210,7 @@ fn event(w: &Rc<W>, e: WindowEvent) {
         WindowEvent::CursorLeft { .. } => { if !w.dragging.get() && !w.held.get() { w.ev(Ev::Leave); } }
         WindowEvent::MouseInput { state, button, .. } => {
             let b = match button { MouseButton::Left => 0u8, MouseButton::Right => 1, _ => return }; let p = w.at.get(); if state == ElementState::Released { w.held.set(false); if !w.dragging.get() { w.ev(Ev::Up(p, b)); } return; } if w.dragging.get() { return; }
-            let (t, q, n, ob) = w.click.get(); let near = (p.x - q.x).abs() < 5.0 && (p.y - q.y).abs() < 5.0; let n = if ob == b && near && now() - t < 0.45 { n.saturating_add(1).min(9) } else { 1 }; w.click.set((now(), p, n, b)); w.held.set(true); w.ev(Ev::Down(p, b, n, old));
+            let (t, q, n, ob) = w.click.get(); let near = (p.x - q.x).abs() < 5.0 && (p.y - q.y).abs() < 5.0; let n = if ob == b && near && now() - t < 0.45 { n.saturating_add(1).min(9) } else { 1 }; w.click.set((now(), p, n, b)); w.held.set(true); *PRESS.lock().unwrap() = LAST.get(); w.ev(Ev::Down(p, b, n, old));
         }
         WindowEvent::MouseWheel { delta, phase, .. } => { let (dx, dy, fine) = match delta { MouseScrollDelta::LineDelta(x, y) => (x, y, false), MouseScrollDelta::PixelDelta(p) => ((p.x / sc) as f32, (p.y / sc) as f32, true) }; if old.cmd { w.ev(Ev::Zoom(if fine { dy * 0.01 } else { dy * 0.12 })); } else { let (dx, dy) = if old.shift && dx == 0.0 { (dy, 0.0) } else { (dx, dy) }; w.ev(Ev::Wheel(dx, dy, fine, if fine { match phase { TouchPhase::Started => Phase::Began, TouchPhase::Moved => Phase::None, _ => Phase::Ended } } else { Phase::None })); } }
         WindowEvent::PinchGesture { delta, .. } => w.ev(Ev::Zoom(delta as f32)),

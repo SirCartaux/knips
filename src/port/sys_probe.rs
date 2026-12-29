@@ -1,7 +1,7 @@
 //! Attrappe, damit das Fundament von Windows und Linux auch auf einem Mac gebaut und angesehen werden kann. Aufnahmen gibt es hier nicht, nur Testbilder.
 #![allow(clippy::unnecessary_wraps)]
 use crate::{encode::Pix, model::Combo, platform::win::Kind, record::Source};
-use std::{ffi::OsStr, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc}, time::Duration};
+use std::{ffi::OsStr, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}}, time::Duration};
 use winit::{event_loop::EventLoopBuilder, window::{Window, WindowAttributes}};
 pub const SETTLE_MS: u64 = 0; pub const HIDDEN_PANELS: bool = true; pub const SHAPES: bool = false; pub const SOFT: bool = false; pub const SHOW_FIRST: bool = true;
 pub enum Area { Screen([i32; 4], Option<[i32; 4]>, String), Window(u32) }
@@ -25,6 +25,7 @@ pub fn hotkeys(_: &[Combo], _: bool) -> Vec<usize> { vec![] } pub fn tray(_: &st
 pub fn drag(_: &Window, _: Vec<Pull>, lifted: impl Fn() + Send + 'static, done: impl Fn(bool) + Send + 'static) { lifted(); done(false); }
 struct Test(usize, usize, usize); impl Source for Test { fn size(&self) -> (usize, usize) { (self.0, self.1) } fn grab(&mut self, to: &mut Vec<u8>) -> Result<bool, String> { self.2 += 1; *to = picture(self.0, self.1, self.2); Ok(true) } fn origin(&self) -> Option<(i32, i32)> { None } }
 pub fn source(a: &Area, _: bool, _: u32) -> Result<Box<dyn Source>, String> { let r = match a { Area::Screen(s, r, _) => r.unwrap_or(*s), Area::Window(_) => [0, 0, 900, 600] }; Ok(Box::new(Test(r[2] as usize, r[3] as usize, 0))) }
-pub fn listen(mic: Option<&str>, stop: &Arc<AtomicBool>, f: &mut dyn FnMut(f64, &[f32])) -> Result<(), String> { let ch = if mic.is_some() { 1 } else { 2 }; let mut n = 0usize; while !stop.load(Ordering::Acquire) { std::thread::sleep(Duration::from_millis(10)); let b: Vec<f32> = (0..480).flat_map(|i| { let v = ((n + i) as f32 * std::f32::consts::TAU * 440.0 / 48000.0).sin() * 0.2; std::iter::repeat_n(v, ch) }).collect(); n += 480; f(crate::ffi::now() - 0.01, &b); } Ok(()) }
+pub fn listen(mic: Option<&str>, stop: &AtomicBool, f: &mut dyn FnMut(f64, &[f32])) -> Result<(), String> { let ch = if mic.is_some() { 1 } else { 2 }; let mut n = 0usize; while !stop.load(Ordering::Acquire) { std::thread::sleep(Duration::from_millis(10)); let b: Vec<f32> = (0..480).flat_map(|i| { let v = ((n + i) as f32 * std::f32::consts::TAU * 440.0 / 48000.0).sin() * 0.2; std::iter::repeat_n(v, ch) }).collect(); n += 480; f(crate::ffi::now() - 0.01, &b); } Ok(()) }
 pub fn stream(f: &mut dyn FnMut(&mut [f32]) -> bool) { let mut b = vec![0f32; 960]; while f(&mut b) { std::thread::sleep(Duration::from_millis(10)); } }
+pub fn hand_over(_: u32) -> bool { false }
 pub fn mics() -> Vec<(String, String)> { vec![("test".into(), "Testmikrofon".into())] } pub fn mic_state() -> isize { 3 }

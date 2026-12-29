@@ -1,7 +1,7 @@
 //! Bilder dekodieren und Vorschauen holen, ohne Systemdienste.
 use super::images::is_image;
 use crate::{capture::CgImg, encode::Pix};
-use std::{path::Path, ptr::null, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 /// Vormultipliziertes RGBA, höchstens `max` Bildpunkte Kantenlänge.
 pub fn load(p: &Path, max: u32) -> Option<(usize, usize, Vec<u8>)> { let x = if is_image(p) { read(p)? } else { crate::film::still(p, 0.0, max)? }; Some(shrink(x, max as usize)) }
@@ -41,20 +41,7 @@ fn webp(b: &[u8]) -> Option<Pix> {
         // Farbprofil aus dem RIFF-Behälter
         let mut at = 12; let mut icc = vec![]; while at + 8 <= b.len() { let n = u32::from_le_bytes(b[at + 4..at + 8].try_into().ok()?) as usize; if &b[at..at + 4] == b"ICCP" { icc = b.get(at + 8..at + 8 + n)?.to_vec(); break; } at += 8 + n + n % 2; } Some(Pix { w, h, px, alpha: false, icc }) }
 }
-fn jxl(b: &[u8]) -> Option<Pix> {
-    use jpegxl_sys::{common::types::*, decode::*, metadata::codestream_header::*, threads::thread_parallel_runner::*};
-    struct D(*mut JxlDecoder, *mut std::ffi::c_void); impl Drop for D { fn drop(&mut self) { unsafe { JxlDecoderDestroy(self.0); JxlThreadParallelRunnerDestroy(self.1); } } }
-    unsafe {
-        let n = std::thread::available_parallelism().map_or(2, usize::from).min(8); let d = D(JxlDecoderCreate(null()), JxlThreadParallelRunnerCreate(null(), n)); if d.0.is_null() || d.1.is_null() { return None; } JxlDecoderSetParallelRunner(d.0, JxlThreadParallelRunner, d.1);
-        JxlDecoderSubscribeEvents(d.0, JxlDecoderStatus::BasicInfo as i32 | JxlDecoderStatus::ColorEncoding as i32 | JxlDecoderStatus::FullImage as i32); JxlDecoderSetInput(d.0, b.as_ptr(), b.len()); JxlDecoderCloseInput(d.0);
-        let f = JxlPixelFormat { num_channels: 4, data_type: JxlDataType::Uint8, endianness: JxlEndianness::Native, align: 0 }; let mut p = Pix::default();
-        loop { match JxlDecoderProcessInput(d.0) {
-            JxlDecoderStatus::BasicInfo => { let mut i = std::mem::MaybeUninit::<JxlBasicInfo>::zeroed(); if JxlDecoderGetBasicInfo(d.0, i.as_mut_ptr()) != JxlDecoderStatus::Success { return None; } let i = i.assume_init(); p.w = i.xsize as usize; p.h = i.ysize as usize; }
-            JxlDecoderStatus::ColorEncoding => { let mut n = 0; if JxlDecoderGetICCProfileSize(d.0, JxlColorProfileTarget::Data, &mut n) == JxlDecoderStatus::Success { p.icc = vec![0; n]; if JxlDecoderGetColorAsICCProfile(d.0, JxlColorProfileTarget::Data, p.icc.as_mut_ptr(), n) != JxlDecoderStatus::Success { p.icc.clear(); } } }
-            JxlDecoderStatus::NeedImageOutBuffer => { p.px = vec![0; p.w * p.h * 4]; if JxlDecoderSetImageOutBuffer(d.0, &f, p.px.as_mut_ptr().cast(), p.px.len()) != JxlDecoderStatus::Success { return None; } }
-            JxlDecoderStatus::FullImage | JxlDecoderStatus::Success => return (!p.px.is_empty()).then_some(p), _ => return None } }
-    }
-}
+fn jxl(b: &[u8]) -> Option<Pix> { crate::encode::jxl_read(b) }
 /// Farbprofil für die Selbsttests: ein schlichtes RGB-Profil mit den Grundfarben von Display P3, hier zusammengesetzt.
 #[cfg(test)] pub fn test_icc() -> Vec<u8> {
     let s15 = |v: f64| ((v * 65536.0).round() as i32).to_be_bytes(); let xyz = |v: [f64; 3]| { let mut o = b"XYZ \0\0\0\0".to_vec(); for x in v { o.extend(s15(x)); } o }; let curve = { let mut o = b"curv\0\0\0\0\0\0\0\x01".to_vec(); o.extend([2, 0x33, 0, 0]); o }; let desc = { let mut o = b"desc\0\0\0\0\0\0\0\x05Test\0".to_vec(); o.resize(12 + 5 + 78, 0); while o.len() % 4 != 0 { o.push(0); } o }; let text = b"text\0\0\0\0CC0\0".to_vec();

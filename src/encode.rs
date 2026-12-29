@@ -1,6 +1,5 @@
 //! Bildkompression: JPEG XL, WebP, PNG. Alles rechnet im Hintergrund, verlustfrei heißt bitgenau.
-use std::ffi::{c_int, c_void};
-use std::ptr::null;
+use std::ffi::c_int;
 
 /// Rohbild: RGBA mit 8 Bit, Alpha nicht vormultipliziert, dazu das Farbprofil des Bildschirms.
 #[derive(Clone, Default)]
@@ -21,39 +20,16 @@ impl Pix {
 // ---- JPEG XL ---------------------------------------------------------------------------------------
 /// `distance` 0 = bitgenau, 1 = Standard von libjxl für „nicht unterscheidbar“.
 pub fn jxl(p: &Pix, distance: f32, effort: i64, threads: usize) -> Result<Vec<u8>, String> {
-    use jpegxl_sys::{color::color_encoding::*, common::types::*, encoder::encode::*, metadata::codestream_header::*, threads::thread_parallel_runner::*};
-    struct Enc(*mut JxlEncoder, *mut c_void);
-    impl Drop for Enc { fn drop(&mut self) { unsafe { JxlEncoderDestroy(self.0); JxlThreadParallelRunnerDestroy(self.1); } } }
-    unsafe {
-        let e = Enc(JxlEncoderCreate(null()), JxlThreadParallelRunnerCreate(null(), threads.max(1)));
-        if e.0.is_null() || e.1.is_null() { return Err("JPEG XL ließ sich nicht starten".into()); }
-        let ok = |s: JxlEncoderStatus, what: &str| if s == JxlEncoderStatus::Success { Ok(()) } else { Err(format!("JPEG XL: {what} ({:?})", JxlEncoderGetError(e.0))) };
-        ok(JxlEncoderSetParallelRunner(e.0, JxlThreadParallelRunner, e.1), "Threads")?;
-        let mut b = std::mem::MaybeUninit::<JxlBasicInfo>::zeroed(); JxlEncoderInitBasicInfo(b.as_mut_ptr()); let mut b = b.assume_init();
-        let lossless = distance <= 0.0; let ch = if p.alpha { 4 } else { 3 };
-        b.xsize = p.w as u32; b.ysize = p.h as u32; b.bits_per_sample = 8; b.uses_original_profile = if lossless { JxlBool::True } else { JxlBool::False };
-        b.num_color_channels = 3; if p.alpha { b.num_extra_channels = 1; b.alpha_bits = 8; }
-        ok(JxlEncoderSetBasicInfo(e.0, &b), "Kopfdaten")?;
-        if p.icc.is_empty() || JxlEncoderSetICCProfile(e.0, p.icc.as_ptr(), p.icc.len()) != JxlEncoderStatus::Success {
-            let mut c = std::mem::MaybeUninit::<JxlColorEncoding>::zeroed(); JxlColorEncodingSetToSRGB(c.as_mut_ptr(), JxlBool::False); ok(JxlEncoderSetColorEncoding(e.0, c.as_ptr()), "Farbraum")?;
-        }
-        let f = JxlEncoderFrameSettingsCreate(e.0, null());
-        if effort > 10 { JxlEncoderAllowExpertOptions(e.0); }
-        ok(JxlEncoderFrameSettingsSetOption(f, JxlEncoderFrameSettingId::Effort, effort), "Aufwand")?;
-        if lossless { ok(JxlEncoderSetFrameLossless(f, JxlBool::True), "verlustfrei")?; } else { ok(JxlEncoderSetFrameDistance(f, distance), "Qualität")?; if p.alpha { JxlEncoderSetExtraChannelDistance(f, 0, 0.0); } }
-        let fmt = JxlPixelFormat { num_channels: ch, data_type: JxlDataType::Uint8, endianness: JxlEndianness::Native, align: 0 };
-        let rgb; let data: &[u8] = if p.alpha { &p.px } else { rgb = p.rgb(); &rgb };
-        ok(JxlEncoderAddImageFrame(f, &fmt, data.as_ptr().cast(), data.len()), "Bilddaten")?;
-        JxlEncoderCloseInput(e.0);
-        let mut out = vec![0u8; 1 << 20]; let mut used = 0;
-        loop {
-            let mut next = out.as_mut_ptr().add(used); let mut left = out.len() - used;
-            let s = JxlEncoderProcessOutput(e.0, &mut next, &mut left); used = out.len() - left;
-            match s { JxlEncoderStatus::Success => break, JxlEncoderStatus::NeedMoreOutput => { let n = out.len() * 2; out.resize(n, 0); } _ => return Err(format!("JPEG XL: Kodieren ({:?})", JxlEncoderGetError(e.0))) }
-        }
-        out.truncate(used); Ok(out)
-    }
+    let rgb; let data: &[u8] = if p.alpha { &p.px } else { rgb = p.rgb(); &rgb }; let (mut o, mut n, mut code) = (std::ptr::null_mut(), 0usize, 0); let need = p.w * p.h * if p.alpha { 4 } else { 3 }; if data.len() < need { return Err("JPEG XL: Bilddaten unvollständig".into()); }
+    let step = unsafe { knips_jxl_encode(data.as_ptr(), need, p.w as u32, p.h as u32, c_int::from(p.alpha), p.icc.as_ptr(), p.icc.len(), distance, effort, threads.max(1), &mut o, &mut n, &mut code) };
+    if step != 0 || o.is_null() { return Err(format!("JPEG XL: {} (Fehler {code})", ["", "Start", "Threads", "Kopfdaten", "Farbraum", "Aufwand", "Qualität", "Bilddaten", "Kodieren"].get(step as usize).unwrap_or(&""))); } unsafe { let v = std::slice::from_raw_parts(o, n).to_vec(); knips_jxl_free(o); Ok(v) }
 }
+unsafe extern "C" { fn knips_jxl_encode(px: *const u8, len: usize, w: u32, h: u32, alpha: c_int, icc: *const u8, icc_len: usize, distance: f32, effort: i64, threads: usize, out: *mut *mut u8, out_len: *mut usize, code: *mut c_int) -> c_int; #[cfg_attr(mac, allow(dead_code))] fn knips_jxl_decode(d: *const u8, n: usize, threads: usize, w: *mut u32, h: *mut u32, px: *mut *mut u8, icc: *mut *mut u8, icc_len: *mut usize) -> c_int; fn knips_jxl_free(p: *mut u8); }
+/// Liest JPEG XL als RGBA. Auf dem Mac macht das das System.
+#[cfg(not(mac))] pub fn jxl_read(b: &[u8]) -> Option<Pix> { unsafe {
+    let n = std::thread::available_parallelism().map_or(2, usize::from).min(8); let (mut w, mut h, mut px, mut icc, mut k) = (0, 0, std::ptr::null_mut(), std::ptr::null_mut(), 0usize); if knips_jxl_decode(b.as_ptr(), b.len(), n, &mut w, &mut h, &mut px, &mut icc, &mut k) != 0 { return None; } let (w, h) = (w as usize, h as usize);
+    let p = Pix { w, h, px: std::slice::from_raw_parts(px, w * h * 4).to_vec(), alpha: false, icc: if icc.is_null() { vec![] } else { std::slice::from_raw_parts(icc, k).to_vec() } }; knips_jxl_free(px); knips_jxl_free(icc); Some(p)
+} }
 
 // ---- WebP ------------------------------------------------------------------------------------------
 /// `quality` None = bitgenau. `method` 0–6 bei verlustbehaftet, `level` 0–9 bei verlustfrei.

@@ -69,7 +69,7 @@ pub fn nv12(px: &[u8], sw: usize, sh: usize, w: usize, h: usize) -> Vec<u8> {
 }
 /// Fügt Bild und Ton zur fertigen Datei zusammen.
 fn mux(mkv: &Path, tracks: &[(PathBuf, u32)], out: &Path) -> Result<(), String> {
-    let mut c = film::cmd().ok_or("Der Videokompressor fehlt in der App")?; c.arg("-y").arg("-i").arg(mkv); for (f, ch) in tracks { c.args(["-f", "f32le", "-ar", "48000", "-ac", &ch.to_string(), "-i"]).arg(f); } c.args(["-map", "0:v:0"]); for i in 0..tracks.len() { c.args(["-map", &format!("{}:a:0", i + 1)]); } c.args(["-c:v", "copy", "-tag:v", "avc1", "-c:a", "aac"]); for (i, t) in tracks.iter().enumerate() { c.args([&format!("-b:a:{i}"), if t.1 == 2 { "256k" } else { "128k" }]); }
+    let mut c = film::cmd().ok_or("Der Videokompressor fehlt in der App")?; c.arg("-y").arg("-i").arg(mkv); for (f, ch) in tracks { c.args(["-f", "f32le", "-ar", "48000", "-ac", &ch.to_string(), "-i"]).arg(f); } c.args(["-map", "0:v:0"]); for i in 0..tracks.len() { c.args(["-map", &format!("{}:a:0", i + 1)]); } c.args(["-c:v", "copy", "-tag:v", "avc1", "-c:a", "aac"]); for (i, t) in tracks.iter().enumerate() { c.args([format!("-b:a:{i}"), if t.1 == 2 { "256k" } else { "128k" }.to_string()]); }
     let o = c.args(["-movflags", "+faststart", "-f", "mp4"]).arg(out).stderr(Stdio::piped()).output().map_err(|e| e.to_string())?; if o.status.success() && out.metadata().is_ok_and(|m| m.len() > 0) { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("Die Datei ließ sich nicht abschließen").to_string()) }
 }
 /// Rettet die Zwischenstufe einer abgebrochenen Aufnahme samt Ton.
