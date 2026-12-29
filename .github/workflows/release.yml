@@ -1,0 +1,68 @@
+# Baut alle Pakete aus dem Quelltext. Bei einem Tag v… entsteht daraus ein Release-Entwurf, von Hand gestartet nur die Pakete.
+name: Pakete
+on:
+  push: { tags: ["v*"] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  ffmpeg-windows:
+    uses: ./.github/workflows/ffmpeg.yml
+    with: { system: windows }
+  ffmpeg-linux:
+    uses: ./.github/workflows/ffmpeg.yml
+    with: { system: linux }
+  windows:
+    needs: ffmpeg-windows
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ffmpeg-windows, path: vendor }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --release --locked
+      - run: scripts/pack_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with: { name: pakete-windows, path: target/pakete, if-no-files-found: error }
+  linux:
+    needs: ffmpeg-linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ffmpeg-linux, path: vendor }
+      - run: sudo apt-get update -q && sudo apt-get install -qy ninja-build pkg-config libpipewire-0.3-dev && rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --release --locked
+      - run: scripts/pack_linux.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: pakete-linux, path: target/pakete, if-no-files-found: error }
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env: { CMAKE_GENERATOR: Ninja, MACOSX_DEPLOYMENT_TARGET: "15.0" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja nasm meson pkgconf && rustup toolchain install stable --profile minimal && rustup default stable
+      - run: scripts/bundle.sh --locked
+      - run: V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1) && mkdir -p target/pakete && ditto -c -k --keepParent target/Knips.app "target/pakete/Knips-$V-macos-arm64.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: pakete-macos, path: target/pakete, if-no-files-found: error }
+  quellen:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/build_ffmpeg.sh --quellen && mkdir -p target/pakete && cp scripts/build_ffmpeg.sh target/ffmpeg-bau/quellen/ && tar -C target/ffmpeg-bau -cf target/pakete/ffmpeg-quellen.tar quellen
+      - uses: actions/upload-artifact@v4
+        with: { name: pakete-quellen, path: target/pakete, if-no-files-found: error }
+  release:
+    if: github.ref_type == 'tag'
+    needs: [windows, linux, macos, quellen]
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "pakete-*", path: pakete, merge-multiple: true }
+      - run: cd pakete && sha256sum * | tee ../SHA256SUMS && mv ../SHA256SUMS . && cd .. && awk '/^## /{n++} n==1 && !/^## /' CHANGELOG.md > notizen.md && gh release create "$GITHUB_REF_NAME" --draft --title "Knips ${GITHUB_REF_NAME#v}" --notes-file notizen.md pakete/*
+        env: { GH_TOKEN: "${{ github.token }}" }

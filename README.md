@@ -39,26 +39,40 @@
 
 Fertige Programme liegen unter [Releases](https://github.com/SirCartaux/knips/releases/latest). GitHub baut sie aus genau diesem Quelltext.
 
-| System | Stand |
+| System | Datei |
 |---|---|
-| macOS 15 oder neuer, Apple-Chip | fertig |
-| Windows und Linux | in Arbeit |
+| macOS 15 oder neuer, Apple-Chip | `Knips-…-macos-arm64.zip` |
+| Windows 10 (1903) oder 11, 64 Bit | `Knips-…-Setup.exe` zum Installieren, `Knips-…-windows-x64.zip` zum Mitnehmen |
+| Debian 12, Ubuntu 22.04, Mint 21 oder neuer | `knips_…_amd64.deb` |
+| andere Linux-Distributionen, 64 Bit | `Knips-…-x86_64.AppImage` oder `.tar.gz` |
 
 **macOS:** ZIP entpacken und Knips in den Ordner „Programme“ ziehen. Knips ist nicht bei Apple beglaubigt. Beim ersten Öffnen blockiert macOS die App deshalb; unter *Systemeinstellungen → Datenschutz & Sicherheit* lässt sie sich mit *Dennoch öffnen* freigeben. Danach fragt macOS nach dem Recht zur Bildschirmaufnahme.
 
+**Windows:** Das Programm ist nicht signiert, deshalb warnt SmartScreen beim ersten Start. *Weitere Informationen → Trotzdem ausführen* öffnet es.
+
+**Linux:** Das AppImage vor dem Start ausführbar machen (`chmod +x Knips-*.AppImage`). Knips läuft unter X11 und Wayland. Unter Wayland entscheidet der Desktop, was Programme dürfen:
+
+- Bildschirmfotos und Aufnahmen gehen über `xdg-desktop-portal` und PipeWire. Beim ersten Mal fragt der Desktop nach, Fenster wählst du in seinem eigenen Dialog.
+- Tastenkürzel meldet Knips an, wenn der Desktop das anbietet, etwa KDE Plasma oder GNOME ab 48. Sonst trägst du dort selbst Befehle ein: `knips --bereich`, `--leiste`, `--aufnehmen`, `--bildschirm`, `--fenster`.
+- GNOME zeigt das Symbol im Infobereich nur mit der Erweiterung „AppIndicator“.
+
+## Bedienen
+
+Knips wartet in der Menüleiste oder im Infobereich. **Klick** auf das Symbol öffnet das Hauptfenster, **Rechtsklick** das Schnellmenü; während einer Aufnahme stoppt der Klick sie. Auf dem Mac erscheint Knips nur im Dock, solange ein Fenster offen ist.
+
 ## Kürzel ab Werk
 
-| Kürzel | Wirkung |
-|---|---|
-| ⇧⌥3 | ganzer Bildschirm |
-| ⇧⌥4 | sofort ein Bereich |
-| ⇧⌥5 | Leiste mit allen Optionen |
-| ⇧⌥6 | Bereich filmen, noch einmal: stoppen |
-| zusätzlich ⌃ | nur in die Zwischenablage |
+| macOS | Windows und Linux | Wirkung |
+|---|---|---|
+| ⇧⌥3 | Umschalt+Alt+3 | ganzer Bildschirm |
+| ⇧⌥4 | Umschalt+Alt+4 | sofort ein Bereich |
+| ⇧⌥5 | Umschalt+Alt+5 | Leiste mit allen Optionen |
+| ⇧⌥6 | Umschalt+Alt+6 | Bereich filmen, noch einmal: stoppen |
+| zusätzlich ⌃ | zusätzlich Strg | nur in die Zwischenablage |
 
 Alle Kürzel lassen sich in den Einstellungen ändern.
 
-**In der Hauptansicht:** Leertaste öffnet und schließt die Vorschau, Videos laufen sofort los. ⌘-Klick nimmt einzelne dazu, ⇧-Klick einen Bereich, Ziehen auf freier Fläche einen Rahmen, ⌘A alles. ⌘C, ⌘⌫ und Herausziehen gelten für die ganze Auswahl.
+**In der Hauptansicht:** Leertaste öffnet und schließt die Vorschau, Videos laufen sofort los. ⌘-Klick nimmt einzelne dazu, ⇧-Klick einen Bereich, Ziehen auf freier Fläche einen Rahmen, ⌘A alles. ⌘C, ⌘⌫ und Herausziehen gelten für die ganze Auswahl. Unter Windows und Linux steht Strg für ⌘ und Entf für ⌘⌫.
 
 ## Wie klein wird es?
 
