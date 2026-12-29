@@ -1,38 +1,80 @@
+<div align="center">
+
+<img src="docs/icon.png" width="128" alt="Knips-Symbol">
+
 # Knips
 
-Bildschirmfotos und Bildschirmaufnahmen für macOS, geschrieben in Rust. Oberfläche, Text und Animationen zeichnet derselbe eigene Metal-Renderer wie in CPM (`src/gfx`, `src/ui`). ScreenCaptureKit liefert Bild und Ton.
+**Bildschirmfotos und Bildschirmaufnahmen, die butterweich laufen und winzig klein werden.**
 
-- Bauen: `scripts/bundle.sh` → `target/Knips.app` (braucht `cmake` und `ninja` im Pfad, dazu `CMAKE_GENERATOR=Ninja`; beim ersten Mal baut `scripts/build_ffmpeg.sh` den Videokompressor)
-- Installieren: `scripts/install.sh` (beendet Knips, tauscht das Paket, startet neu)
-- Tests: `cargo test`
-- Prüfstand: `KNIPS_DATA_DIR=<testordner> KNIPS_DRY=1 KNIPS_BACK=1 cargo run --release --features probe -- --script "main 0; warte 800; bild haupt /tmp/a.png; ende"`. `KNIPS_DRY` lässt Zwischenablage, Klänge und Kürzel in Ruhe, `KNIPS_BACK` hält die Fenster hinten. Schritte stehen in `src/script.rs`. Nie zwei Instanzen gleichzeitig: macOS beantwortet dann nur eine.
-- Daten: `~/Library/Application Support/Knips/`, Zwischenstufen in `~/Library/Caches/com.cartaux.knips/`
+[![Prüfung](https://github.com/SirCartaux/knips/actions/workflows/ci.yml/badge.svg)](https://github.com/SirCartaux/knips/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/SirCartaux/knips?label=Download&color=0b57d0)](https://github.com/SirCartaux/knips/releases/latest)
+[![Lizenz](https://img.shields.io/badge/Lizenz-MIT-green)](LICENSE)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dunkel.webp">
+  <img src="docs/hell.webp" width="820" alt="Hauptansicht mit Aufnahmen, nach Tagen geordnet">
+</picture>
+
+</div>
+
+> **In English:** Knips is a fast, open-source screenshot and screen recording app written in Rust with its own GPU renderer. Photos are compressed losslessly in the background, videos are re-encoded with x265 or SVT-AV1 and swapped in place. The interface is in German.
+
+## Was Knips kann
+
+- **Sofort loslegen:** Bereich, Fenster oder ganzer Bildschirm per Tastenkürzel, dazu eine Leiste mit allen Optionen
+- **Pixelgenau:** eingefrorener Bildschirm, Lupe mit Farbwert, `C` kopiert die Farbe
+- **Filmen** mit Systemton, Mikrofon, Mauszeiger, Klicks, Pause und Countdown
+- **Klein rechnen:** Fotos bleiben bitgenau und schrumpfen trotzdem auf einen Bruchteil, Videos ersetzt Knips im Hintergrund durch eine kleine Fassung mit gleichem Namen
+- **Vorschaukarte** nach jeder Aufnahme: direkt in andere Programme ziehen, wegwischen oder bearbeiten
+- **Bearbeiten:** zuschneiden, Pfeile, Formen, Stift, Text, Nummern, Verpixeln, Videos kürzen
+- **Ordnung:** nach Tagen sortiert, Auswahl wie im Finder, Leertaste für die Vorschau
+
+<div align="center">
+<img src="docs/leiste.webp" width="760" alt="Aufnahmeleiste">
+<br><br>
+<img src="docs/editor.webp" width="820" alt="Editor mit Pfeil und Rahmen">
+</div>
+
+## Installieren
+
+Fertige Programme liegen unter [Releases](https://github.com/SirCartaux/knips/releases/latest). GitHub baut sie aus genau diesem Quelltext.
+
+| System | Stand |
+|---|---|
+| macOS 15 oder neuer, Apple-Chip | fertig |
+| Windows und Linux | in Arbeit |
+
+**macOS:** ZIP entpacken und Knips in den Ordner „Programme“ ziehen. Knips ist nicht bei Apple beglaubigt. Beim ersten Öffnen blockiert macOS die App deshalb; unter *Systemeinstellungen → Datenschutz & Sicherheit* lässt sie sich mit *Dennoch öffnen* freigeben. Danach fragt macOS nach dem Recht zur Bildschirmaufnahme.
 
 ## Kürzel ab Werk
 
-⇧⌥3 ganzer Bildschirm · ⇧⌥4 sofort ein Bereich · ⇧⌥5 Leiste mit allem · ⇧⌥6 Bereich filmen/stoppen · mit ⌃ zusätzlich nur in die Zwischenablage
+| Kürzel | Wirkung |
+|---|---|
+| ⇧⌥3 | ganzer Bildschirm |
+| ⇧⌥4 | sofort ein Bereich |
+| ⇧⌥5 | Leiste mit allen Optionen |
+| ⇧⌥6 | Bereich filmen, noch einmal: stoppen |
+| zusätzlich ⌃ | nur in die Zwischenablage |
 
-## Hauptansicht
+Alle Kürzel lassen sich in den Einstellungen ändern.
 
-Leertaste öffnet und schließt die Vorschau, Videos laufen sofort los. ⌘-Klick nimmt einzelne dazu, ⇧-Klick einen Bereich, Ziehen auf freier Fläche einen Rahmen, ⌘A alles. Pfeiltasten wandern, mit ⇧ erweitern sie. ⌘C, ⌘⌫ und Herausziehen gelten für die ganze Auswahl. Aus der Vorschaukarte geöffnet, schließt die Leertaste nicht.
+**In der Hauptansicht:** Leertaste öffnet und schließt die Vorschau, Videos laufen sofort los. ⌘-Klick nimmt einzelne dazu, ⇧-Klick einen Bereich, Ziehen auf freier Fläche einen Rahmen, ⌘A alles. ⌘C, ⌘⌫ und Herausziehen gelten für die ganze Auswahl.
 
-## Fotos
+## Wie klein wird es?
 
-Erst entsteht ein schnelles PNG, danach rechnet Knips im Hintergrund. „Automatisch“ vergleicht WebP und JPEG XL und behält die kleinere Datei.
+Fotos entstehen erst als schnelles PNG, danach rechnet Knips im Hintergrund. „Automatisch“ vergleicht WebP und JPEG XL und behält die kleinere Datei.
 
 | Oberfläche, 4112 × 2658 | Größe |
 |---|---|
 | PNG von macOS | 1.668 KB |
 | PNG, gründlich (oxipng) | 665 KB |
-| WebP verlustfrei | 401 KB |
+| WebP verlustfrei | **401 KB** |
 
 „Schlau“ bleibt bitgenau, außer bei fotoähnlichen Bildern (über 2 Bit je Punkt): Dort nimmt es JPEG XL mit Distanz 0,5, wenn das mindestens 40 % spart.
 
-## Videos
+<details><summary><b>Messwerte für Videos</b></summary>
 
-Aufgenommen wird mit dem Hardware-Kodierer (HEVC, 10 Bit, feste Bildrate). Danach kodiert x265 oder SVT-AV1 gründlich nach und ersetzt die Datei in einem Schritt: gleicher Name, gleiche Bilder, gleiches Datum, gleiche Finder-Tags. Wurde die große Fassung vorher schon irgendwo abgelegt, bleibt sie stehen (umstellbar).
-
-Gemessen an 40 Bildern in 60 Hz gegen die Hardware-Aufnahme (VMAF 4K überall 100, XPSNR Helligkeit in dB):
+40 Bilder in 60 Hz gegen die Hardware-Aufnahme (VMAF 4K überall 100, XPSNR Helligkeit in dB):
 
 | Einstellung | Film 4112 × 2658 | Scrollende Oberfläche 2560 × 1600 |
 |---|---|---|
@@ -44,4 +86,16 @@ Gemessen an 40 Bildern in 60 Hz gegen die Hardware-Aufnahme (VMAF 4K überall 10
 
 Daraus: „Makellos“ = x265 18 / AV1 24, „Ausgewogen“ = 22 / 32, „Sparsam“ = 27 / 40. Beide Proben sind gutmütig; Filmkorn wurde nicht gemessen.
 
-Schriften: Google Sans (SIL OFL 1.1), Material Symbols (Apache 2.0). ffmpeg mit x265 (GPL) läuft als eigenes Programm neben Knips.
+</details>
+
+## Datenschutz
+
+Knips hat keine Netzwerkfunktion: kein Konto, keine Statistik, keine Updateprüfung. Alles bleibt auf deinem Rechner.
+
+## Selbst bauen
+
+Wie es geht und wie der Code aufgebaut ist, steht in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Lizenz
+
+Knips steht unter der [MIT-Lizenz](LICENSE). Mitgelieferte Schriften, Bibliotheken und das getrennt laufende ffmpeg haben eigene Lizenzen, siehe [THIRD_PARTY.md](THIRD_PARTY.md).

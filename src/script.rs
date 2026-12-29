@@ -33,7 +33,7 @@ const TEMPO: f64 = 3000.0; const WEG: f64 = 1100.0;
 fn weg(t: f64) -> (f64, f64, f64) { let s = t * TEMPO; let n = (s / WEG).floor(); let r = s - n * WEG; let rand = r.min(WEG - r) / TEMPO; if n as i64 % 2 == 0 { (300.0 + r, 1.0, rand) } else { (300.0 + WEG - r, -1.0, rand) } }
 fn fahrt() -> Result<(), String> {
     #[link(name = "CoreGraphics", kind = "framework")] unsafe extern "C" { fn CGWarpMouseCursorPosition(p: objc2_foundation::NSPoint) -> i32; }
-    if unsafe { crate::ffi::CGEventSourceSecondsSinceLastEventType(1, u32::MAX) } < 15.0 { return Err("Henri ist gerade am Rechner, keine Mausfahrt".into()); }
+    if unsafe { crate::ffi::CGEventSourceSecondsSinceLastEventType(1, u32::MAX) } < 15.0 { return Err("Gerade wird am Rechner gearbeitet, keine Mausfahrt".into()); }
     let w = win_of("auswahl")?; let n: isize = unsafe { objc2::msg_send![&*w.win, windowNumber] }; let r = w.rect(); let old = pf::mouse(); crate::gfx::metal::SHOWN.lock().unwrap().clear(); let t0 = crate::ffi::now(); *FAHRT.lock().unwrap() = t0;
     // Zeiger versetzen und das Ereignis nur ins eigene Programm legen; beides braucht keine Freigabe.
     std::thread::spawn(move || { loop { let t = crate::ffi::now() - t0; if t > 2.5 { break; } let (x, y) = (weg(t).0, 500.0 + 150.0 * (t * 3.0).sin()); objc2::rc::autoreleasepool(|_| unsafe { CGWarpMouseCursorPosition(objc2_foundation::NSPoint { x, y });

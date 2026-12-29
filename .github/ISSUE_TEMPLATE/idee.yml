@@ -1,0 +1,8 @@
+name: Idee
+description: Etwas fehlt oder könnte schöner sein
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idee
+    attributes: { label: Was wünschst du dir, und wofür? }
+    validations: { required: true }

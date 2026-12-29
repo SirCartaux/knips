@@ -1,0 +1,19 @@
+name: Fehler melden
+description: Etwas geht nicht oder verhält sich merkwürdig
+labels: [bug]
+body:
+  - type: textarea
+    id: was
+    attributes: { label: Was ist passiert?, description: Was hast du getan, was hast du erwartet, was geschah stattdessen? }
+    validations: { required: true }
+  - type: dropdown
+    id: system
+    attributes: { label: System, options: [macOS, Windows, "Linux (Wayland)", "Linux (X11)"] }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Versionen, placeholder: "Knips 1.0.0, macOS 26.2, zwei Bildschirme" }
+    validations: { required: true }
+  - type: textarea
+    id: bilder
+    attributes: { label: Bilder oder Meldungen, description: Bitte vorher prüfen, dass nichts Privates zu sehen ist. }

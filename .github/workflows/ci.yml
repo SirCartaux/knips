@@ -1,0 +1,19 @@
+name: Prüfung
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env: { CMAKE_GENERATOR: Ninja }
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja && rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "macos-${{ hashFiles('Cargo.lock') }}" }
+      - run: cargo test --release
+      - run: cargo build --release

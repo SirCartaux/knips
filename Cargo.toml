@@ -4,6 +4,7 @@ version = "1.0.0"
 edition = "2024"
 description = "Knips – Bildschirmfotos und Bildschirmaufnahmen mit eigenem Metal-Renderer"
 license = "MIT"
+repository = "https://github.com/SirCartaux/knips"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

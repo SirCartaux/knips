@@ -42,7 +42,7 @@ impl Combo {
 }
 /// Apples Belegung (⇧⌘3/4/5). Nur sinnvoll, wenn Knips sie übernehmen darf.
 pub fn apple_keys() -> Vec<(Action, Combo)> { vec![(Action::Screen, Combo::new(20, "cs", "3")), (Action::Region, Combo::new(21, "cs", "4")), (Action::Toolbar, Combo::new(23, "cs", "5")), (Action::RecordRegion, Combo::new(22, "cs", "6")), (Action::ScreenClip, Combo::new(20, "cst", "3")), (Action::RegionClip, Combo::new(21, "cst", "4"))] }
-/// Henris Vorgabe: ⇧⌥4 sofort ein Bereich, ⇧⌥5 die Leiste mit allen Möglichkeiten; 3 und 6 passend dazu. Apples Kürzel bleiben frei.
+/// Vorgabe: ⇧⌥4 sofort ein Bereich, ⇧⌥5 die Leiste mit allen Möglichkeiten; 3 und 6 passend dazu. Apples Kürzel bleiben frei.
 pub fn own_keys() -> Vec<(Action, Combo)> { apple_keys().into_iter().map(|(a, mut c)| { c.cmd = false; c.alt = true; (a, c) }).collect() }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)] #[serde(default)]
