@@ -3,6 +3,7 @@ name: Pakete
 on:
   push: { tags: ["v*"] }
   workflow_dispatch:
+  pull_request: { paths: [".github/workflows/release.yml", "scripts/**", "pruefung/paket.*", "assets/**"] }
 permissions: { contents: read }
 jobs:
   ffmpeg-windows:
@@ -55,9 +56,38 @@ jobs:
       - run: scripts/build_ffmpeg.sh --quellen && mkdir -p target/pakete && cp scripts/build_ffmpeg.sh target/ffmpeg-bau/quellen/ && tar -C target/ffmpeg-bau -cf target/pakete/ffmpeg-quellen.tar quellen
       - uses: actions/upload-artifact@v4
         with: { name: pakete-quellen, path: target/pakete, if-no-files-found: error }
+  # Installieren und starten, wie es jemand mit einem frischen Rechner täte
+  probe-linux:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { system: ["debian:12", "ubuntu:22.04", "ubuntu:24.04", "fedora:43"] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: pakete-linux, path: pakete }
+      - run: docker run --rm -v "$PWD:/w" -w /w ${{ matrix.system }} bash pruefung/paket.sh pakete bilder
+      - run: echo "NAME=$(echo '${{ matrix.system }}' | tr : -)" >> "$GITHUB_ENV"
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: "probe-${{ env.NAME }}", path: bilder }
+  probe-windows:
+    needs: windows
+    strategy: { fail-fast: false, matrix: { system: [windows-2022, windows-2025] } }
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: pakete-windows, path: pakete }
+      - run: pruefung/paket.ps1 pakete bilder
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: "probe-${{ matrix.system }}", path: bilder }
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, linux, macos, quellen]
+    needs: [probe-windows, probe-linux, macos, quellen]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:
