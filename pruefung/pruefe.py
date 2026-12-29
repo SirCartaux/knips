@@ -68,7 +68,8 @@ class Knips:
     """Ein laufendes Knips, das Befehle des Prüfstands über die Standardeingabe nimmt."""
     def __init__(self):
         env = dict(os.environ, KNIPS_DATA_DIR=str(DATA), KNIPS_STATS="1", KNIPS_SICHTBAR="1", RUST_BACKTRACE="1"); self.err = open(OUT / "knips.err", "ab")
-        self.p = subprocess.Popen([str(KNIPS), "--script", "-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, env=env); self.q = queue.Queue(); threading.Thread(target=self.read, daemon=True).start()
+        lupe = ["gdb", "-batch", "-quiet", "-ex", "set print thread-events off", "-ex", "run", "-ex", "bt 25", "-ex", "info registers rip", "--args"] if os.environ.get("KNIPS_GDB") else []  # zeigt bei einem Absturz die Stelle
+        self.p = subprocess.Popen([*lupe, str(KNIPS), "--script", "-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, env=env); self.q = queue.Queue(); threading.Thread(target=self.read, daemon=True).start()
     def read(self):
         for l in self.p.stdout: self.q.put(l.decode("utf-8", "replace").rstrip())
         self.q.put(None)
@@ -216,7 +217,7 @@ if WAY: TESTS.sort(key=lambda t: not t[0].startswith("Portal"))  # Hauptfenster 
 def main(f):
     k = None; ok = False
     try:
-        k = Knips(); k("setze general.welcomed true"); k('setze shots.effort "Quick"')
+        k = Knips(); k("setze general.welcomed true"); k('setze shots.effort "Quick"'); k('setze shots.format "Webp"')
         for name, t in TESTS:
             print(f"\n== {name}", flush=True)
             try: t(k, f); RES.append((name, True, "")); print("   in Ordnung", flush=True)
