@@ -134,7 +134,7 @@ impl Store {
     use super::*; use chrono::TimeZone;
     #[test] fn names() {
         let t = chrono::Local.with_ymd_and_hms(2026, 12, 29, 9, 5, 7).unwrap();
-        assert_eq!(fill_name("Foto {datum} {zeit}", "", t), "Foto 2026-12-29 09.05.07"); assert_eq!(fill_name("{app} a/b:c", "Safari", t), "Safari a-b-c"); assert_eq!(fill_name("{app}", "", t), "Knips 2026-12-29 09.05.07"); assert_eq!(fill_name("../..", "", t), "-.."); assert_eq!(fill_name("{app}", "\u{200E}WhatsApp", t), "WhatsApp");
+        assert_eq!(fill_name("Foto {datum} {zeit}", "", t), "Foto 2026-12-29 09.05.07"); assert_eq!(fill_name("{app} a/b:c", "Safari", t), "Safari a-b-c"); assert_eq!(fill_name("{app}", "", t), "Knips 2026-12-29 09.05.07"); assert_eq!(fill_name("../..", "", t), if cfg!(windows) { "-" } else { "-.." }); assert_eq!(fill_name("{app}", "\u{200E}WhatsApp", t), "WhatsApp");
         let d = std::env::temp_dir().join(format!("knips-n-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join("a.png"), "").unwrap(); assert_eq!(free_path(&d.join("a"), "png", |_| false), d.join("a 2.png")); assert_eq!(free_path(&d.join("v1.2"), "png", |_| false), d.join("v1.2.png")); std::fs::remove_dir_all(&d).unwrap();
     }
     #[test] fn old_settings_load() { let s: Settings = serde_json::from_str(r#"{"shots":{"cursor":true}}"#).unwrap(); assert!(s.shots.cursor && s.shots.freeze && s.thumb.secs == 6); }

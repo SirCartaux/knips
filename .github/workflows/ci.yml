@@ -17,34 +17,39 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with: { path: "~/.cargo/registry\ntarget", key: "windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}", restore-keys: "windows-${{ hashFiles('Cargo.lock') }}" }
       - uses: actions/download-artifact@v4
         with: { name: ffmpeg-windows, path: vendor }
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: cargo test --release --features probe
       - run: cargo build --release --features probe
+      - uses: actions/cache/save@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}" }
       - run: pip install pillow tkinterdnd2
       - run: python -X utf8 pruefung/pruefe.py target/release/knips.exe pruefung/ergebnis
         timeout-minutes: 10
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pruefung-windows, path: pruefung/ergebnis }
+      - run: cargo test --release --features probe
+        if: ${{ !cancelled() }}
   linux:
     needs: ffmpeg-linux
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with: { path: "~/.cargo/registry\ntarget", key: "linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}", restore-keys: "linux-${{ hashFiles('Cargo.lock') }}" }
       - uses: actions/download-artifact@v4
         with: { name: ffmpeg-linux, path: vendor }
       - run: sudo apt-get update -q && sudo apt-get install -qy ninja-build pkg-config libpipewire-0.3-dev && rustup toolchain install stable --profile minimal && rustup default stable && chmod +x vendor/ffmpeg
-      - run: cargo test --release --features probe
       - run: cargo build --release --features probe
+      - uses: actions/cache/save@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}" }
       - uses: actions/upload-artifact@v4
         with: { name: knips-linux-probe, path: target/release/knips }
+      - run: cargo test --release --features probe
   linux-x11:
     needs: linux
     strategy: { fail-fast: false, matrix: { compositor: [picom, ohne] } }
