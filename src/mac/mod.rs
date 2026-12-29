@@ -33,6 +33,24 @@ pub fn later(f: impl FnOnce(&mut App) + 'static) { LATER.with_borrow_mut(|l| l.p
 pub fn post(f: impl FnOnce(&mut App) + Send + 'static) { POSTED.lock().unwrap().push(Box::new(f)); wake(); }
 pub fn run_queue(a: &mut App) { let v = std::mem::take(&mut *POSTED.lock().unwrap()); for f in v { f(a); } for f in LATER.with_borrow_mut(std::mem::take) { f(a); } }
 
+/// Speicherbereich für kurzlebige Systemobjekte in eigenen Threads.
+pub fn pool<T>(f: impl FnOnce() -> T) -> T { objc2::rc::autoreleasepool(|_| f()) }
+/// Texte mit Tastenzeichen und Systemnamen; andere Systeme übersetzen sie.
+pub fn t(s: &'static str) -> std::borrow::Cow<'static, str> { s.into() }
+pub fn home() -> PathBuf { std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from) }
+/// Ordner des Nutzers für Bilder oder Videos.
+pub fn media(video: bool) -> PathBuf { home().join(if video { "Movies" } else { "Pictures" }) }
+/// Datenordner und Zwischenspeicher.
+pub fn places() -> (PathBuf, PathBuf) { (home().join("Library/Application Support/Knips"), home().join("Library/Caches/com.cartaux.knips")) }
+/// Platz für die Fensterknöpfe links oben.
+pub const KNOPF_L: f32 = 96.0;
+/// Friert den Bildschirm vor jeder Auswahl ein und zeigt sie erst danach. Unter macOS liegt die Auswahl durchsichtig über dem lebenden Bild.
+pub const ERST_BILD: bool = false;
+#[link(name = "CoreGraphics", kind = "framework")] unsafe extern "C" { fn CGEventSourceKeyState(s: i32, k: u16) -> bool; }
+pub fn space_up() -> bool { unsafe { !CGEventSourceKeyState(0, crate::ui::kc::SPACE) } }
+/// Bittet um das Recht zur Bildschirmaufnahme: beim ersten Mal mit Systemdialog, danach über die Einstellungen.
+pub fn ask_right(first: bool) { if first { unsafe { CGRequestScreenCaptureAccess(); } } else { open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"); } }
+
 // ---- Dateien --------------------------------------------------------------------------------------------
 pub fn trash(p: &Path) -> Result<PathBuf, String> {
     // Selbsttests werfen nichts in den echten Papierkorb.
@@ -41,6 +59,15 @@ pub fn trash(p: &Path) -> Result<PathBuf, String> {
     let fm: Obj = msg_send![class!(NSFileManager), defaultManager]; let mut out: *mut AnyObject = std::ptr::null_mut(); let mut err: *mut AnyObject = std::ptr::null_mut(); let ok: bool = msg_send![&*fm, trashItemAtURL: &*url(p), resultingItemURL: &mut out, error: &mut err];
     if !ok || out.is_null() { return Err(crate::capture::err_text(err)); } Ok(str_of(msg_send![out, path]).into())
 } }
+pub fn restore(from: &Path, to: &Path) -> Result<(), String> { std::fs::rename(from, to).map_err(|e| e.to_string()) }
+/// Liegt die Datei auf einem Laufwerk, das gerade fehlen darf?
+pub fn away(p: &Path) -> bool { p.starts_with("/Volumes") }
+unsafe extern "C" { fn copyfile(from: *const i8, to: *const i8, st: *mut std::ffi::c_void, flags: u32) -> i32; }
+/// Gibt `t` die Zeitstempel, Finder-Tags, Kommentare und Rechte von `dst`.
+pub fn alike(dst: &Path, t: &Path) {
+    if let (Ok(f), Ok(m)) = (std::fs::File::options().write(true).open(t), dst.metadata()) { if let Ok(mt) = m.modified() { let mut ft = std::fs::FileTimes::new().set_modified(mt); if let Ok(c) = m.created() { use std::os::macos::fs::FileTimesExt; ft = ft.set_created(c); } let _ = f.set_times(ft); } }
+    if let (Ok(a), Ok(b)) = (std::ffi::CString::new(dst.as_os_str().as_encoded_bytes()), std::ffi::CString::new(t.as_os_str().as_encoded_bytes())) { unsafe { copyfile(a.as_ptr(), b.as_ptr(), std::ptr::null_mut(), 5); } }
+}
 /// Lesezeichen: findet eine Datei wieder, auch wenn sie inzwischen umbenannt oder verschoben wurde.
 pub fn bookmark(p: &Path) -> Option<Vec<u8>> { unsafe { let d: Option<Obj> = msg_send![&*url(p), bookmarkDataWithOptions: 0usize, includingResourceValuesForKeys: std::ptr::null::<AnyObject>(), relativeToURL: std::ptr::null::<AnyObject>(), error: std::ptr::null_mut::<*mut AnyObject>()]; d.map(|d| data_vec(&d)) } }
 pub fn resolve(b: &[u8]) -> Option<PathBuf> { unsafe { let mut stale = Bool::NO; let u: Option<Obj> = msg_send![class!(NSURL), URLByResolvingBookmarkData: &*data(b), options: 1usize << 8 | 1 << 9, relativeToURL: std::ptr::null::<AnyObject>(), bookmarkDataIsStale: &mut stale, error: std::ptr::null_mut::<*mut AnyObject>()]; u.map(|u| PathBuf::from(str_of(msg_send![&*u, path]))).filter(|p| p.exists()) } }
@@ -65,8 +92,9 @@ pub fn clip_png(b: &[u8]) { if blocked() { return; } unsafe { let p = pb(); let 
 // ---- Töne, Haptik, Mitteilungen ----------------------------------------------------------------------------
 unsafe extern "C" { fn NSBeep(); }
 pub fn beep() { if !dry() { unsafe { NSBeep() } } }
-pub fn play_file(p: &str, vol: f32) { if dry() { return; } unsafe { let s: Option<Obj> = msg_send![alloc(class!(NSSound)), initWithContentsOfFile: &*ns(p), byReference: true]; if let Some(s) = s { let _: () = msg_send![&*s, setVolume: vol]; let _: bool = msg_send![&*s, play]; KEEP.with_borrow_mut(|k| { if k.len() > 6 { k.remove(0); } k.push(s); }); } } }
-pub fn sound(n: &str) { play_file(&format!("/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/{n}.aif"), 0.8); }
+fn play_file(p: &str, vol: f32) { if dry() { return; } unsafe { let s: Option<Obj> = msg_send![alloc(class!(NSSound)), initWithContentsOfFile: &*ns(p), byReference: true]; if let Some(s) = s { let _: () = msg_send![&*s, setVolume: vol]; let _: bool = msg_send![&*s, play]; KEEP.with_borrow_mut(|k| { if k.len() > 6 { k.remove(0); } k.push(s); }); } } }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Klang { Foto, Start, Ende, Papierkorb, Tick, Plopp }
+pub fn sound(k: Klang) { let sys = |n: &str| play_file(&format!("/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/{n}.aif"), 0.8); match k { Klang::Foto => sys("Screen Capture"), Klang::Start => sys("begin_record"), Klang::Ende => sys("end_record"), Klang::Papierkorb => sys("../dock/drag to trash"), Klang::Tick => play_file("/System/Library/Sounds/Tink.aiff", 0.35), Klang::Plopp => play_file("/System/Library/Sounds/Pop.aiff", 0.4) } }
 /// Leichter Trackpad-Impuls beim Einrasten.
 pub fn haptic() { unsafe { let p: Option<Obj> = msg_send![class!(NSHapticFeedbackManager), defaultPerformer]; if let Some(p) = p { let _: () = msg_send![&*p, performFeedbackPattern: 1isize, performanceTime: 1usize]; } } }
 

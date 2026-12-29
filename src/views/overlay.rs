@@ -9,7 +9,7 @@ pub fn draw(a: &mut App, w: &W, ui: &mut Ui, disp: u32, all: Rect) {
     let Some(p) = &a.pick else { return }; let (bar, video, mode, wait) = (p.bar, p.video, p.mode, p.wait); let th = ui.th; let Some(scr) = pf::screens().into_iter().find(|s| s.id == disp) else { return }; let org = p2(scr.r.x, scr.r.y);
     if ui.inside { ui.wake_next(); } // Bildtakt durchlaufen lassen: Neustarten kostet bei jeder Bewegung ein Bild
     // Der Zeiger entscheidet, welcher Bildschirm gerade Tasten bekommt.
-    if !wait && ui.inside && !w.win.isKeyWindow() && !win::back() { w.win.makeKeyWindow(); }
+    if !wait && ui.inside && !w.is_key() && !win::back() { w.make_key(); }
     // Die Leiste liegt auf Ebene 3; ihre Tasten müssen dort abgefragt werden, sonst gelten sie als verdeckt. Escape gilt auch über den offenen Optionen.
     let sp = ui.mods; let lay = std::mem::replace(&mut ui.layer, u8::MAX); let esc = ui.key(kc::ESC, Mods::default()); ui.layer = 3; let ok = ui.key(kc::RET, sp) || ui.key(kc::ENTER, sp); ui.layer = lay;
     if esc { if let Some(p) = &mut a.pick { if p.options { p.options = false; } else if p.drag.take().is_some() && !bar { p.sel = None; ui.cancel_press(); } else { pf::later(App::end_pick); return; } } }
@@ -29,7 +29,7 @@ pub fn draw(a: &mut App, w: &W, ui: &mut Ui, disp: u32, all: Rect) {
     if bar { toolbar(a, ui, all, k, disp, &mut commit); }
     if let Some((m, t, r)) = commit { let alt = ui.mods.alt; pf::later(move |a| a.commit(m, t, r, alt)); ui.wake_next(); }
 }
-fn hint(ui: &mut Ui, all: Rect, k: Id, video: bool, mode: Mode) { let age = ui.age(sub(k, 0x41)); let e = ui.enter(sub(k, 0x40), 0.5, Sp::STD) * (1.0 - smooth((age - 5.0) / 0.5)); if e < 0.01 { return; } if age < 5.6 { ui.wake_next(); } let th = ui.th; let t = match (mode, video) { (Mode::Region, false) => "Ziehen zum Auswählen  ·  Leertaste: Fenster  ·  C: Farbe kopieren  ·  Esc: abbrechen", (Mode::Region, true) => "Bereich zum Aufnehmen aufziehen  ·  Leertaste: Fenster  ·  Esc: abbrechen", (Mode::Window, false) => "Fenster anklicken  ·  mit ⌥ Schatten umschalten  ·  Leertaste: Bereich", _ => "Anklicken  ·  Esc: abbrechen" }; ui.d.push_alpha(e.clamp(0.0, 1.0)); pill(ui, p2(all.cx(), all.b() - 70.0 + 24.0 * (1.0 - e)), t, 13.5, th.inv.a(0.94), th.on_inv); ui.d.pop_alpha(); }
+fn hint(ui: &mut Ui, all: Rect, k: Id, video: bool, mode: Mode) { let age = ui.age(sub(k, 0x41)); let e = ui.enter(sub(k, 0x40), 0.5, Sp::STD) * (1.0 - smooth((age - 5.0) / 0.5)); if e < 0.01 { return; } if age < 5.6 { ui.wake_next(); } let th = ui.th; let t = match (mode, video) { (Mode::Region, false) => "Ziehen zum Auswählen  ·  Leertaste: Fenster  ·  C: Farbe kopieren  ·  Esc: abbrechen", (Mode::Region, true) => "Bereich zum Aufnehmen aufziehen  ·  Leertaste: Fenster  ·  Esc: abbrechen", (Mode::Window, false) => "Fenster anklicken  ·  mit ⌥ Schatten umschalten  ·  Leertaste: Bereich", _ => "Anklicken  ·  Esc: abbrechen" }; ui.d.push_alpha(e.clamp(0.0, 1.0)); pill(ui, p2(all.cx(), all.b() - 70.0 + 24.0 * (1.0 - e)), &pf::t(t), 13.5, th.inv.a(0.94), th.on_inv); ui.d.pop_alpha(); }
 
 fn region(a: &mut App, ui: &mut Ui, disp: u32, all: Rect, k: Id, base: Resp, bar: bool, video: bool, ok: bool, commit: &mut Option<(Mode, Option<u32>, Option<(u32, Rect)>)>, scale: f32) {
     let th = ui.th; let m = p2(ui.mouse.x.clamp(0.0, all.w), ui.mouse.y.clamp(0.0, all.h)); let mods = ui.mods; let min = 6.0; let p = a.pick.as_mut().unwrap(); let snap = |v: f32| (v * scale).round() / scale;
@@ -72,7 +72,7 @@ fn loupe(a: &mut App, ui: &mut Ui, disp: u32, all: Rect, k: Id, m: P2, scale: f3
     for y in 0..N { for x in 0..N { let v = px[(y * N + x) as usize]; let col = Col { r: f32::from(v[0]) / 255.0, g: f32::from(v[1]) / 255.0, b: f32::from(v[2]) / 255.0, a: 1.0 }; ui.d.rect(rect(r.x + x as f32 * z, r.y + y as f32 * z, z + 0.3, z + 0.3), 0.0, col); } }
     ui.d.pop_clip(); let q = rect(r.x + half as f32 * z, r.y + half as f32 * z, z, z); ui.d.border(q.inset(-1.5), 2.5, 1.5, Col::CLEAR, Col::BLACK.a(0.6)); ui.d.border(q.inset(-0.5), 2.0, 1.2, Col::CLEAR, Col::WHITE);
     let hex = format!("#{:02X}{:02X}{:02X}", mid[0], mid[1], mid[2]); let mid = Col::hex(u32::from_be_bytes([0, mid[0], mid[1], mid[2]])); let b = rect(c.x - 48.0, r.b() - 12.0, 96.0, 26.0); ui.d.rect(b, 13.0, th.inv); ui.d.rect(rect(b.x + 6.0, b.y + 6.0, 14.0, 14.0), 5.0, mid); ui.label(&hex, rect(b.x + 26.0, b.y, 66.0, 26.0), st(12.5, 600), th.on_inv); ui.d.pop_xf();
-    if ui.key(8, Mods::default()) { pf::set_clipboard(&hex); if a.set.general.sounds { pf::play_file("/System/Library/Sounds/Pop.aiff", 0.4); } a.snack(ic::COLORIZE, format!("Farbe {hex} kopiert")); pf::later(App::end_pick); }
+    if ui.key(8, Mods::default()) { pf::set_clipboard(&hex); if a.set.general.sounds { pf::sound(pf::Klang::Plopp); } a.snack(ic::COLORIZE, format!("Farbe {hex} kopiert")); pf::later(App::end_pick); }
 }
 /// Schwebende Leiste mit allen Möglichkeiten (⇧⌥5).
 fn toolbar(a: &mut App, ui: &mut Ui, all: Rect, k: Id, disp: u32, commit: &mut Option<(Mode, Option<u32>, Option<(u32, Rect)>)>) {

@@ -176,7 +176,7 @@ impl Ui {
     /// Taste ohne Rücksicht auf Umschalter und ohne Wiederholungen.
     pub fn take_key(&mut self, code: u16) -> bool { for k in &mut self.keys { if !k.1 && k.0.code == code { k.1 = true; if !k.0.repeat { return true; } } } false }
     /// Ist die Leertaste gerade losgelassen?
-    pub fn space_up(&self) -> bool { unsafe { !CGEventSourceKeyState(0, kc::SPACE) } }
+    pub fn space_up(&self) -> bool { crate::platform::space_up() }
     pub fn key_any(&mut self, code: u16, m: Mods) -> bool { if !self.is_top() { return false; } for k in &mut self.keys { if !k.1 && k.0.code == code && k.0.mods == m { k.1 = true; return true; } } false }
     // ---- Scrollen ----------------------------------------------------------------------------
     fn wheel(&mut self, dx: f32, dy: f32, precise: bool, ph: Phase) {
@@ -253,4 +253,4 @@ impl Ui {
         }
     }
 }
-#[link(name = "CoreGraphics", kind = "framework")] unsafe extern "C" { fn CGEventSourceKeyState(s: i32, k: u16) -> bool; }
+

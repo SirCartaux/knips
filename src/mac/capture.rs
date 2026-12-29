@@ -11,6 +11,8 @@ unsafe impl Sync for CgImg {}
 impl Drop for CgImg { fn drop(&mut self) { unsafe { CGImageRelease(self.0) } } }
 impl CgImg {
     pub fn keep(r: Ref) -> CgImg { CgImg(unsafe { CGImageRetain(r) }) }
+    /// Dasselbe Bild noch einmal, ohne zu kopieren.
+    pub fn dup(&self) -> CgImg { CgImg::keep(self.0) }
     pub fn size(&self) -> (usize, usize) { unsafe { (CGImageGetWidth(self.0), CGImageGetHeight(self.0)) } }
     /// Ausschnitt in Pixeln, ohne zu kopieren.
     pub fn crop(&self, x: usize, y: usize, w: usize, h: usize) -> Option<CgImg> { let r = unsafe { CGImageCreateWithImageInRect(self.0, cgrect(x as f64, y as f64, w as f64, h as f64)) }; (!r.is_null()).then_some(CgImg(r)) }
@@ -35,7 +37,7 @@ impl Shot {
     /// Holt die Pixel vorab, damit die Lupe nie ein Bild kostet.
     fn load(&self) { let mut g = self.data.lock().unwrap(); if g.is_none() { *g = Some(Cf(unsafe { CGDataProviderCopyData(CGImageGetDataProvider(self.img.0)) })); } }
     /// Farbe eines Bildpunkts in sRGB, wie Webseiten und Programme sie erwarten.
-    pub fn srgb(&self, x: usize, y: usize) -> Option<[u8; 3]> { let i = self.img.crop(x, y, 1, 1)?; let (_, _, p) = crate::gfx::images::cg_pixels(i.0)?; Some([p[0], p[1], p[2]]) }
+    pub fn srgb(&self, x: usize, y: usize) -> Option<[u8; 3]> { let i = self.img.crop(x, y, 1, 1)?; let (_, _, p) = crate::gfx::bilder::cg_pixels(i.0)?; Some([p[0], p[1], p[2]]) }
     /// Kleines Quadrat aus RGB-Werten für die Lupe; außerhalb des Bildes schwarz.
     pub fn peek(&self, x: isize, y: isize, n: usize) -> Option<Vec<[u8; 3]>> {
         unsafe {

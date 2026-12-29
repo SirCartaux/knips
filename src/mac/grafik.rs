@@ -24,6 +24,8 @@ pub fn upload(t: &ProtocolObject<dyn MTLTexture>, x: usize, y: usize, w: usize, 
     let r = MTLRegion { origin: MTLOrigin { x, y, z: 0 }, size: MTLSize { width: w, height: h, depth: 1 } };
     unsafe { t.replaceRegion_mipmapLevel_withBytes_bytesPerRow(r, 0, NonNull::new(px.as_ptr() as *mut _).unwrap(), bpr); }
 }
+/// Textur aus RGBA-Punkten.
+pub fn rgba_tex(dev: &Device, w: usize, h: usize, px: &[u8]) -> Texture { let t = make_tex(dev, MTLPixelFormat::RGBA8Unorm, w, h, MTLTextureUsage::ShaderRead); upload(&t, 0, 0, w, h, w * 4, px); t }
 struct Buf { b: Retained<ProtocolObject<dyn MTLBuffer>>, cap: usize }
 pub struct Gpu {
     pub dev: Device, queue: Retained<ProtocolObject<dyn MTLCommandQueue>>, pso: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,

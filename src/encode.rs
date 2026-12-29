@@ -96,27 +96,7 @@ pub fn png(p: &Pix, level: u8) -> Result<Vec<u8>, String> {
     o.optimize_alpha = false; r.create_optimized_png(&o).map_err(|e| format!("PNG: {e}"))
 }
 
-// ---- HEIC und JPEG (ImageIO) ---------------------------------------------------------------------------
-pub fn cg_image(p: &Pix) -> Option<crate::capture::CgImg> {
-    use crate::ffi::*;
-    unsafe {
-        let d = Cf(CFDataCreate(null(), p.px.as_ptr(), p.px.len() as isize)); let pr = CGDataProviderCreateWithCFData(d.0);
-        let mut cs = Cf(if p.icc.is_empty() { null() } else { let i = Cf(CFDataCreate(null(), p.icc.as_ptr(), p.icc.len() as isize)); CGColorSpaceCreateWithICCData(i.0) }); if cs.0.is_null() { cs = Cf(CGColorSpaceCreateWithName(kCGColorSpaceSRGB)); }
-        let i = CGImageCreate(p.w, p.h, 8, 32, p.w * 4, cs.0, if p.alpha { 3 } else { 5 }, pr, null(), false, 0); CGDataProviderRelease(pr); (!i.is_null()).then_some(crate::capture::CgImg(i))
-    }
-}
-pub fn image_io(p: &Pix, uti: &str, quality: f64) -> Result<Vec<u8>, String> {
-    use crate::ffi::*;
-    let i = cg_image(p).ok_or("Bild nicht lesbar")?;
-    unsafe {
-        let m = CFDataCreateMutable(null(), 0); let hold = Cf(m.cast_const()); let t = cfstr(uti); let d = Cf(CGImageDestinationCreateWithData(m, t.0, 1, null())); if d.0.is_null() { return Err(format!("{uti} wird von macOS nicht geschrieben")); }
-        let q = cfnum(quality); let o = cfdict(&[(kCGImageDestinationLossyCompressionQuality, q.0)]); CGImageDestinationAddImage(d.0, i.0, o.0); if !CGImageDestinationFinalize(d.0) { return Err("Kodieren fehlgeschlagen".into()); }
-        Ok(std::slice::from_raw_parts(CFDataGetBytePtr(hold.0), CFDataGetLength(hold.0) as usize).to_vec())
-    }
-}
-#[link(name = "ImageIO", kind = "framework")] unsafe extern "C" { fn CGImageDestinationCreateWithData(d: *mut c_void, t: *const c_void, n: usize, o: *const c_void) -> *const c_void; }
-/// Liest eine Bilddatei bitgenau im eigenen Farbraum.
-pub fn read(path: &std::path::Path) -> Option<Pix> { use crate::ffi::*; unsafe { let u = cfurl(path); let s = Cf(CGImageSourceCreateWithURL(u.0, null())); if s.0.is_null() { return None; } let i = CGImageSourceCreateImageAtIndex(s.0, 0, null()); if i.is_null() { return None; } crate::capture::CgImg(i).pix() } }
+pub use crate::gfx::bilder::{cg_image, image_io, read};
 
 // ---- Auswahl des besten Ergebnisses ------------------------------------------------------------------------
 use crate::model::{Effort, ImgFormat as F, ImgQuality as Q};
@@ -154,7 +134,7 @@ pub fn best(p: &Pix, fmt: F, q: Q, eff: Effort) -> Result<Out, String> {
 #[cfg(test)] mod tests {
     use super::*;
     /// Oberfläche mit Verlauf, Kanten und durchsichtigem Rand.
-    fn ui(alpha: bool) -> Pix { let (w, h) = (420, 300); let mut px = vec![]; for y in 0..h { for x in 0..w { let t = (x / 9 + y / 13) % 5 == 0; let c = if t { [20, 20, 30] } else { [(x / 2) as u8, 240, (y / 2) as u8] }; px.extend(c); px.push(if alpha && x < 20 { 0 } else { 255 }); } } if alpha { for p in px.chunks_exact_mut(4) { if p[3] == 0 { p[..3].fill(0); } } } let icc = unsafe { use crate::ffi::*; let s = Cf(CGColorSpaceCreateWithName(cfstr("kCGColorSpaceDisplayP3").0)); let d = Cf(CGColorSpaceCopyICCData(s.0)); std::slice::from_raw_parts(CFDataGetBytePtr(d.0), CFDataGetLength(d.0) as usize).to_vec() }; Pix { w, h, px, alpha, icc }.settle() }
+    fn ui(alpha: bool) -> Pix { let (w, h) = (420, 300); let mut px = vec![]; for y in 0..h { for x in 0..w { let t = (x / 9 + y / 13) % 5 == 0; let c = if t { [20, 20, 30] } else { [(x / 2) as u8, 240, (y / 2) as u8] }; px.extend(c); px.push(if alpha && x < 20 { 0 } else { 255 }); } } if alpha { for p in px.chunks_exact_mut(4) { if p[3] == 0 { p[..3].fill(0); } } } let icc = crate::gfx::bilder::test_icc(); Pix { w, h, px, alpha, icc }.settle() }
     fn noise() -> Pix { let (w, h) = (400, 300); let mut s = 7u32; let px = (0..w * h).flat_map(|i| { s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); let n = (s >> 28) as u8; [(i % w / 3) as u8 + n, (i / w / 2) as u8 + n, 90 + n, 255] }).collect(); Pix { w, h, px, alpha: false, icc: vec![] } }
     fn tmp(n: &str) -> std::path::PathBuf { let d = std::env::temp_dir().join(format!("knips-t-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); d.join(n) }
     /// Jedes verlustfreie Format muss über den Weg der App (Datei → ImageIO) exakt dieselben Pixel und dasselbe Profil liefern.
@@ -163,7 +143,7 @@ pub fn best(p: &Pix, fmt: F, q: Q, eff: Effort) -> Result<Out, String> {
     }
     #[test] fn auto_picks() {
         let o = best(&ui(false), F::Auto, Q::Smart, Effort::Quick).unwrap(); assert_eq!(o.note, "bitgenau"); let o = best(&noise(), F::Auto, Q::Exact, Effort::Quick).unwrap(); assert_eq!(o.note, "bitgenau"); let e = o.bytes.len(); let o = best(&noise(), F::Auto, Q::Smart, Effort::Quick).unwrap(); assert!(o.note == "optisch verlustfrei" && o.bytes.len() < e);
-        for f in [F::Heic, F::Jpeg, F::Webp, F::Jxl, F::Png] { let o = best(&ui(true), f, Q::Small, Effort::Quick).unwrap(); let p = tmp(&format!("s.{}", o.ext)); std::fs::write(&p, &o.bytes).unwrap(); assert!(read(&p).is_some(), "{f:?}"); }
+        for f in [#[cfg(mac)] F::Heic, F::Jpeg, F::Webp, F::Jxl, F::Png] { let o = best(&ui(true), f, Q::Small, Effort::Quick).unwrap(); let p = tmp(&format!("s.{}", o.ext)); std::fs::write(&p, &o.bytes).unwrap(); assert!(read(&p).is_some(), "{f:?}"); }
     }
 }
 /// Prüft von Hand, wie viele Bildpunkte zweier Dateien abweichen: `KNIPS_A=… KNIPS_B=… cargo test vergleich -- --nocapture --ignored`

@@ -125,6 +125,9 @@ impl W {
     pub fn set_rect(&self, r: Rect) { if self.rect() != r { self.win.setFrame_display(cocoa(r), false); } }
     /// Zeigt das Fenster; `key` nimmt auch die Tastatur an.
     pub fn show(&self, key: bool) { if back() { self.win.orderBack(None); } else if self.kind.panel() { self.win.orderFrontRegardless(); if key { self.win.makeKeyWindow(); } } else { activate_app(); self.win.makeKeyAndOrderFront(None); } self.win.makeFirstResponder(Some(&self.view)); self.request(); }
+    pub fn scale(&self) -> f32 { self.win.backingScaleFactor() as f32 }
+    pub fn is_key(&self) -> bool { self.win.isKeyWindow() }
+    pub fn make_key(&self) { self.win.makeKeyWindow(); }
     pub fn visible(&self) -> bool { self.win.isVisible() }
     /// Legt ein Bild farbgenau hinter die Oberfläche (eingefrorener Bildschirm).
     pub fn backdrop(&self, img: Option<&crate::capture::CgImg>) { unsafe {
