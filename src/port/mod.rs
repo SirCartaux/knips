@@ -109,8 +109,8 @@ pub fn save_as(name: &str, then: impl FnOnce(&mut App, PathBuf) + 'static) { let
 pub fn alarm(s: &str) { eprintln!("{s}"); if !dry() { rfd::MessageDialog::new().set_title("Knips").set_description(s).set_level(rfd::MessageLevel::Error).show(); } }
 
 // ---- Infobereich und Aufträge von außen -------------------------------------------------------------------------
-/// Klick auf das Symbol. Hat derselbe Klick das Schnellmenü eben erst geschlossen, bleibt es zu.
-pub fn tray_click(right: bool) { post(move |a| if now() - win::tray_shut() > 0.35 { a.status_clicked(right); }); }
+/// Klick auf das Symbol im Infobereich.
+pub fn tray_click(right: bool) { post(move |a| a.status_clicked(right)); }
 /// Symbol als RGBA: das Logo, während einer Aufnahme ein roter Knopf, in der Pause ein gelber.
 pub fn tray_icon(n: usize, mode: u8) -> Vec<u8> {
     if mode == 0 { if let Some(p) = crate::gfx::bilder::decode(include_bytes!("../../assets/symbol-64.png")) { let k = p.w as f32 / n as f32; let mut o = Vec::with_capacity(n * n * 4); for y in 0..n { for x in 0..n { let (mut c, mut m) = ([0u32; 4], 0u32); for j in (y as f32 * k) as usize..(((y + 1) as f32 * k).ceil() as usize).min(p.h) { for i in (x as f32 * k) as usize..(((x + 1) as f32 * k).ceil() as usize).min(p.w) { let q = &p.px[(j * p.w + i) * 4..][..4]; let a = u32::from(q[3]); for t in 0..3 { c[t] += u32::from(q[t]) * a; } c[3] += a; m += 1; } } let a = c[3].max(1); o.extend([(c[0] / a) as u8, (c[1] / a) as u8, (c[2] / a) as u8, (c[3] / m.max(1)) as u8]); } } return o; } }

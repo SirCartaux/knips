@@ -176,7 +176,7 @@ def t_second(k, f):
 def main(f):
     k = None; ok = False
     try:
-        k = Knips(); k("setze general.welcomed true"); k('setze shots.effort "Fast"')
+        k = Knips(); k("setze general.welcomed true"); k('setze shots.effort "Quick"')
         for name, t in TESTS:
             print(f"\n== {name}", flush=True)
             try: t(k, f); RES.append((name, True, "")); print("   in Ordnung", flush=True)

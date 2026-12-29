@@ -124,7 +124,7 @@ impl W {
     pub fn rect(&self) -> Rect { let f = self.win.frame(); let top = screens().first().map_or(0.0, |s| s.r.h); rect(f.origin.x as f32, top - f.origin.y as f32 - f.size.height as f32, f.size.width as f32, f.size.height as f32) }
     pub fn set_rect(&self, r: Rect) { if self.rect() != r { self.win.setFrame_display(cocoa(r), false); } }
     /// Zeigt das Fenster; `key` nimmt auch die Tastatur an.
-    pub fn show(&self, key: bool) { if back() { self.win.orderBack(None); } else if self.kind.panel() { self.win.orderFrontRegardless(); if key { self.win.makeKeyWindow(); } } else { dock_sync(true); activate_app(); self.win.makeKeyAndOrderFront(None); } self.win.makeFirstResponder(Some(&self.view)); self.request(); }
+    pub fn show(&self, key: bool) { if back() { self.win.orderBack(None); } else if self.kind.panel() { self.win.orderFrontRegardless(); if key { self.win.makeKeyWindow(); } } else { dock_sync(true); activate_app(); if self.win.isMiniaturized() { self.win.deminiaturize(None); } self.win.makeKeyAndOrderFront(None); } self.win.makeFirstResponder(Some(&self.view)); self.request(); }
     pub fn scale(&self) -> f32 { self.win.backingScaleFactor() as f32 }
     pub fn is_key(&self) -> bool { self.win.isKeyWindow() }
     pub fn make_key(&self) { self.win.makeKeyWindow(); }
@@ -222,10 +222,12 @@ fn set_cursor(c: Cursor) { unsafe { let k: Obj = match c { Cursor::Arrow => msg_
 // ---- Menüleiste, Menüs, Programmstart ------------------------------------------------------------------------
 /// Symbol und Text in der Menüleiste. `mode`: 0 = bereit, 1 = nimmt auf, 2 = pausiert.
 pub fn status(text: &str, mode: u8) { STATUS.with_borrow_mut(|st| unsafe {
-    if st.is_none() { let bar: Obj = msg_send![class!(NSStatusBar), systemStatusBar]; let i: Obj = msg_send![&*bar, statusItemWithLength: -1.0f64]; let b: Obj = msg_send![&*i, button]; let _: () = msg_send![&*b, setAction: sel!(statusClicked:)]; DELE.with_borrow(|d| if let Some(d) = d { let _: () = msg_send![&*b, setTarget: &**d]; }); let _: isize = msg_send![&*b, sendActionOn: (1u64 << 1) | (1 << 3)]; let f: Obj = msg_send![class!(NSFont), monospacedDigitSystemFontOfSize: 12.0f64, weight: 0.3f64]; let _: () = msg_send![&*b, setFont: &*f]; let _: () = msg_send![&*b, setImagePosition: 2isize]; *st = Some((i, b, "?".into(), 9)); }
+    if st.is_none() { let bar: Obj = msg_send![class!(NSStatusBar), systemStatusBar]; let i: Obj = msg_send![&*bar, statusItemWithLength: -1.0f64]; let b: Obj = msg_send![&*i, button]; let _: () = msg_send![&*b, setAction: sel!(statusClicked:)]; DELE.with_borrow(|d| if let Some(d) = d { let _: () = msg_send![&*b, setTarget: &**d]; }); let _: isize = msg_send![&*b, sendActionOn: (1u64 << 2) | (1 << 4)]; let _: () = msg_send![&*b, setToolTip: &*ns("Klick: Knips öffnen\nRechtsklick: Schnellmenü")]; let f: Obj = msg_send![class!(NSFont), monospacedDigitSystemFontOfSize: 12.0f64, weight: 0.3f64]; let _: () = msg_send![&*b, setFont: &*f]; let _: () = msg_send![&*b, setImagePosition: 2isize]; *st = Some((i, b, "?".into(), 9)); }
     let (_, b, old, om) = st.as_mut().unwrap(); if old != text { *old = text.into(); let _: () = msg_send![&**b, setTitle: &*ns(&if text.is_empty() { String::new() } else { format!(" {text}") })]; }
     if *om != mode { *om = mode; let i: Option<Obj> = msg_send![class!(NSImage), imageWithSystemSymbolName: &*ns(["camera.aperture", "stop.circle.fill", "pause.circle.fill"][mode as usize]), accessibilityDescription: &*ns("Knips")]; if let Some(i) = i { let _: () = msg_send![&*i, setTemplate: true]; let _: () = msg_send![&**b, setImage: &*i]; } let c: Option<Obj> = if mode == 1 { Some(msg_send![class!(NSColor), systemRedColor]) } else { None }; let _: () = msg_send![&**b, setContentTintColor: c.as_deref()]; }
 }); }
+/// Nur für Selbsttests: derselbe Weg wie ein echter Klick auf das Symbol.
+#[cfg(any(debug_assertions, feature = "probe"))] pub fn status_press() { let b = STATUS.with_borrow(|s| s.as_ref().map(|s| s.1.clone())); if let Some(b) = b { unsafe { let _: () = msg_send![&*b, performClick: std::ptr::null::<AnyObject>()]; } } }
 pub fn status_rect() -> Option<Rect> { STATUS.with_borrow(|s| s.as_ref().and_then(|s| unsafe { let w: Option<Obj> = msg_send![&*s.1, window]; let f: R = msg_send![&*w?, frame]; let top = screens().first()?.r.h; Some(rect(f.origin.x as f32, top - f.origin.y as f32 - f.size.height as f32, f.size.width as f32, f.size.height as f32)) })) }
 define_class!(
     #[unsafe(super(objc2::runtime::NSObject))] #[thread_kind = MainThreadOnly]
@@ -233,7 +235,7 @@ define_class!(
     unsafe impl NSObjectProtocol for Dele {}
     impl Dele {
         #[unsafe(method(second:))] fn second(&self, _l: &AnyObject) { with_app(App::tick); }
-        #[unsafe(method(statusClicked:))] fn status(&self, _s: Option<&AnyObject>) { let right = unsafe { let a: Obj = msg_send![class!(NSApplication), sharedApplication]; let e: Option<Obj> = msg_send![&*a, currentEvent]; e.is_some_and(|e| { let t: usize = msg_send![&*e, r#type]; let f: usize = msg_send![&*e, modifierFlags]; t == 3 || f & (1 << 18) != 0 }) }; later(move |a| a.status_clicked(right)); }
+        #[unsafe(method(statusClicked:))] fn status(&self, _s: Option<&AnyObject>) { let right = unsafe { let a: Obj = msg_send![class!(NSApplication), sharedApplication]; let e: Option<Retained<NSEvent>> = msg_send![&*a, currentEvent]; e.is_some_and(|e| { let f: usize = msg_send![&*e, modifierFlags]; matches!(e.r#type().0, 3 | 4) || f & (1 << 18) != 0 }) }; later(move |a| a.status_clicked(right)); }
         #[unsafe(method(menuCmd:))] fn menu(&self, s: &AnyObject) { let t: isize = unsafe { msg_send![s, tag] }; menu_cmd(t as u32); }
         #[unsafe(method(coverChanged:))] fn cc(&self, _n: &AnyObject) { request_all(); }
         #[unsafe(method(screensChanged:))] fn sc(&self, _n: &AnyObject) { later(App::screens_changed); }

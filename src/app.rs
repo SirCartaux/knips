@@ -29,7 +29,8 @@ struct ImgJob { id: u64, pix: Option<Pix>, raw: PathBuf, base: PathBuf, shots: S
 struct VidJob { mark: Option<Vec<u8>>, id: u64, src: PathBuf, tmp: PathBuf, set: Videos, secs: f64, mix: bool, ctl: Arc<Ctl> }
 
 pub struct App {
-    pub gpu: metal::Gpu, pub fonts: Fonts, pub img: Images, pub store: Store, pub set: Settings, saved: Settings, pub log: Vec<Entry>, log_dirty: bool, pub stats: bool,
+    /// Wann das Schnellmenü zuletzt zuging: derselbe Klick soll es nicht gleich wieder öffnen
+    pub tray_shut: f64,     pub gpu: metal::Gpu, pub fonts: Fonts, pub img: Images, pub store: Store, pub set: Settings, saved: Settings, pub log: Vec<Entry>, log_dirty: bool, pub stats: bool,
     pub th: Theme, th_from: Theme, th_to: Theme, th_t: f64, forced: Option<Option<bool>>, sys: (bool, Col, f64),
     pub tab: usize, pub fields: HashMap<u64, String>, pub key_rec: Option<Action>, /// Kürzel ruhen, während ein neues eingegeben wird
     pub keys_off: bool, pub bad_keys: Vec<Action>, pub picks: views::gallery::Picks, pub menu: Option<Menu>, pub snacks: Vec<Snack>, uids: u64, pub mics: Vec<(String, String)>, pub allowed: bool, asked: bool,
@@ -52,7 +53,7 @@ impl App {
             let src = if j.src.exists() { j.src.clone() } else { j.mark.as_deref().and_then(pf::resolve).unwrap_or(j.src.clone()) }; let r = video::compress(&src, &j.tmp, &j.set, j.set.fps, j.secs, j.mix, &j.ctl, &move |f| { p2.lock().unwrap().insert(id, Prog { frac: f, started: true }); let mut l = last.lock().unwrap(); if now() - *l > 0.2 { *l = now(); pf::wake(); } }); pf::post(move |a| { if a.ctls.get(&j.id).is_some_and(|c| !Arc::ptr_eq(c, &j.ctl)) { return; } a.vid_done(j.id, r, j.src, j.tmp, j.mix); }); // Ein abgelöster Auftrag beendet nicht seinen Nachfolger
         }).expect("Thread");
         let last_id = log.iter().map(|e| e.id).max().unwrap_or(0);
-        App { gpu, fonts: Fonts::new(), img, saved: set.clone(), tab: 0, set, store, log, log_dirty: false, stats: std::env::var_os("KNIPS_STATS").is_some(), th, th_from: th, th_to: th, th_t: 0.0, forced: None, sys, fields: HashMap::new(), key_rec: None, keys_off: false, bad_keys: vec![], picks: Default::default(), menu: None, snacks: vec![], uids: 1, mics: vec![], allowed: capture::allowed(), asked: false, pick: None, count: None, rec: None, cards: vec![], edit: None, prog, ctls: HashMap::new(), img_tx, vid_tx, quitting: false, last_id, drag_tmp: vec![], marks: HashMap::new(), drag_ids: vec![], kept: vec![], opening: 0.0 }
+        App { tray_shut: -9.0, gpu, fonts: Fonts::new(), img, saved: set.clone(), tab: 0, set, store, log, log_dirty: false, stats: std::env::var_os("KNIPS_STATS").is_some(), th, th_from: th, th_to: th, th_t: 0.0, forced: None, sys, fields: HashMap::new(), key_rec: None, keys_off: false, bad_keys: vec![], picks: Default::default(), menu: None, snacks: vec![], uids: 1, mics: vec![], allowed: capture::allowed(), asked: false, pick: None, count: None, rec: None, cards: vec![], edit: None, prog, ctls: HashMap::new(), img_tx, vid_tx, quitting: false, last_id, drag_tmp: vec![], marks: HashMap::new(), drag_ids: vec![], kept: vec![], opening: 0.0 }
     }
     /// Läuft einmal, sobald die Ereignisschleife steht.
     pub fn start(&mut self) {
@@ -71,9 +72,10 @@ impl App {
     // ---- Fenster --------------------------------------------------------------------------------------------------
     pub fn open_main(&mut self, tab: Option<usize>) { if let Some(t) = tab { self.tab = t; self.fields.clear(); } self.close_tray(); let w = win::find(Kind::Main).unwrap_or_else(|| win::open(self, Kind::Main, rect(200.0, 140.0, 1060.0, 720.0))); w.show(true); }
     pub fn close_window(&mut self, k: Kind) { if k == Kind::Editor { self.edit = None; } self.key_rec = None; self.menu = None; win::close(k); }
-    pub fn close_tray(&mut self) { win::close(Kind::Tray); }
-    pub fn status_clicked(&mut self, _right: bool) {
-        if self.rec.is_some() { return self.stop_rec(false); } if win::find(Kind::Tray).is_some() { return self.close_tray(); }
+    pub fn close_tray(&mut self) { if win::find(Kind::Tray).is_some() { self.tray_shut = crate::ffi::now(); win::close(Kind::Tray); } }
+    /// Klick auf das Symbol in Menüleiste oder Infobereich: links das Hauptfenster, rechts das Schnellmenü. Während einer Aufnahme stoppen beide.
+    pub fn status_clicked(&mut self, right: bool) {
+        if self.rec.is_some() { return self.stop_rec(false); } if !right { return self.open_main(None); } if win::find(Kind::Tray).is_some() { return self.close_tray(); } if crate::ffi::now() - self.tray_shut < 0.35 { return; }
         let (w, h) = (348.0, 470.0); let s = pf::screens(); let b = win::status_rect().unwrap_or(s.first().map_or(Rect::default(), |s| rect(s.r.r() - 40.0, s.r.y, 30.0, 24.0))); let v = s.iter().find(|s| s.r.has(b.center())).map_or(b, |s| s.vis);
         let x = (b.cx() - w * 0.5).clamp(v.x + 4.0, (v.r() - w - 4.0).max(v.x + 4.0)); let y = if b.cy() > v.cy() { v.b().min(b.y) - h + 16.0 } else { b.b() - 6.0 }; let t = win::open(self, Kind::Tray, rect(x, y, w, h)); t.show(true);
     }

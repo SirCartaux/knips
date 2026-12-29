@@ -117,9 +117,6 @@ pub fn close_id(id: u64) { let w = WINS.with_borrow_mut(|v| v.iter().position(|w
 /// Wo die Maustaste zuletzt gedrückt wurde, in Pixeln.
 pub fn press_at() -> (i32, i32) { *PRESS.lock().unwrap() }
 static PRESS: Mutex<(i32, i32)> = Mutex::new((0, 0));
-static SHUT: Mutex<f64> = Mutex::new(-9.0);
-/// Wann das Schnellmenü zuletzt durch einen Klick daneben zuging.
-pub fn tray_shut() -> f64 { *SHUT.lock().unwrap() }
 thread_local! { static DROP: RefCell<Vec<Tex>> = const { RefCell::new(vec![]) }; }
 fn refresh(l: &ActiveEventLoop) -> bool {
     let first = l.primary_monitor(); let mut v: Vec<(Scr, [i32; 4])> = l.available_monitors().filter(|m| m.size().width > 0).map(|m| {
@@ -202,7 +199,7 @@ fn event(w: &Rc<W>, e: WindowEvent) {
         WindowEvent::Resized(_) => { w.want.set(true); if w.shown.get() && !w.kind.panel() { frame(w); } }
         WindowEvent::ScaleFactorChanged { mut inner_size_writer, .. } => { if w.kind.panel() { let p = px_of(w.place.get()); let _ = inner_size_writer.request_inner_size(PhysicalSize::new(p[2].max(1) as u32, p[3].max(1) as u32)); } w.request(); }
         WindowEvent::RedrawRequested => { w.request(); } WindowEvent::Occluded(o) => { w.covered.set(o); if !o { w.request(); } } WindowEvent::ThemeChanged(_) => { w.dress(); w.request(); }
-        WindowEvent::Focused(f) => { if !f { MODS.set(Mods::default()); SPACE.store(false, Ordering::Relaxed); w.ev(Ev::Mods(Mods::default())); if w.kind == Kind::Tray && w.shown.get() && !back() { *SHUT.lock().unwrap() = now(); later(App::close_tray); } } w.request(); }
+        WindowEvent::Focused(f) => { if !f { MODS.set(Mods::default()); SPACE.store(false, Ordering::Relaxed); w.ev(Ev::Mods(Mods::default())); if w.kind == Kind::Tray && w.shown.get() && !back() { later(App::close_tray); } } w.request(); }
         WindowEvent::ModifiersChanged(m) => { let s = m.state(); let m = Mods { cmd: s.contains(ModifiersState::CONTROL), shift: s.contains(ModifiersState::SHIFT), alt: s.contains(ModifiersState::ALT), ctrl: s.contains(ModifiersState::SUPER) }; MODS.set(m); w.ev(Ev::Mods(m)); }
         WindowEvent::KeyboardInput { event: e, is_synthetic: false, .. } => { if e.physical_key == PhysicalKey::Code(KeyCode::Space) { SPACE.store(e.state == ElementState::Pressed, Ordering::Relaxed); } let rec = with_app(|a| a.key_rec.is_some()).unwrap_or(false); key(w, &e, rec); }
         WindowEvent::Ime(Ime::Commit(t)) => { w.ev(Ev::Marked(String::new())); w.ev(Ev::Text(t)); } WindowEvent::Ime(Ime::Preedit(t, _)) => { if w.text.get() { w.ev(Ev::Marked(t)); } }
