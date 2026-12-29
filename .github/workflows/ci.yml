@@ -16,14 +16,14 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
         with: { path: "~/.cargo/registry\ntarget", key: "windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}", restore-keys: "windows-${{ hashFiles('Cargo.lock') }}" }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: ffmpeg-windows, path: vendor }
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo build --release --features probe
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         with: { path: "~/.cargo/registry\ntarget", key: "windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}" }
       - run: pip install pillow tkinterdnd2
       # Virtuelle Soundkarte, damit sich auch der Ton prüfen lässt; nur auf dieser Prüfmaschine
@@ -31,7 +31,7 @@ jobs:
       - run: python -X utf8 pruefung/pruefe.py target/release/knips.exe pruefung/ergebnis
         timeout-minutes: 10
         env: { KNIPS_TON: "1" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: pruefung-windows, path: pruefung/ergebnis }
       - run: cargo test --release --features probe
@@ -41,16 +41,16 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
         with: { path: "~/.cargo/registry\ntarget", key: "linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}", restore-keys: "linux-${{ hashFiles('Cargo.lock') }}" }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: ffmpeg-linux, path: vendor }
       - run: sudo apt-get update -q && sudo apt-get install -qy ninja-build pkg-config libpipewire-0.3-dev && rustup toolchain install stable --profile minimal && rustup default stable && chmod +x vendor/ffmpeg
       - run: cargo build --release --features probe
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         with: { path: "~/.cargo/registry\ntarget", key: "linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: knips-linux-probe, path: target/release/knips }
       - run: cargo test --release --features probe
   linux-x11:
@@ -59,14 +59,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { name: ffmpeg-linux, path: vendor }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: knips-linux-probe, path: target/release }
       - run: sudo apt-get update -q && sudo apt-get install -qy xvfb openbox picom xdotool xclip python3-tk python3-venv pulseaudio pulseaudio-utils mesa-vulkan-drivers libgl1-mesa-dri libegl1 libxkbcommon-x11-0 dbus-x11 x11-utils && python3 -m venv --system-site-packages venv && venv/bin/pip install -q pillow tkinterdnd2
       - run: chmod +x vendor/ffmpeg target/release/knips && KNIPS_COMPOSITOR=${{ matrix.compositor }} pruefung/x11.sh venv/bin/python pruefung/ergebnis
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "pruefung-x11-${{ matrix.compositor }}", path: pruefung/ergebnis }
   linux-wayland:
@@ -74,14 +74,14 @@ jobs:
     runs-on: ubuntu-26.04 # erst das Portal von hier filmt auch ohne Grafikkarte
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { name: ffmpeg-linux, path: vendor }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: knips-linux-probe, path: target/release }
       - run: sudo apt-get update -q && sudo apt-get install -qy sway xwayland grim pipewire pipewire-pulse wireplumber pulseaudio-utils xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk python3-tk python3-venv mesa-vulkan-drivers libgl1-mesa-dri libegl1 libxkbcommon-x11-0 dbus && python3 -m venv --system-site-packages venv && venv/bin/pip install -q pillow tkinterdnd2
       - run: chmod +x vendor/ffmpeg target/release/knips && pruefung/wayland.sh venv/bin/python pruefung/ergebnis
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: pruefung-wayland, path: pruefung/ergebnis }
   macos:
@@ -89,9 +89,9 @@ jobs:
     timeout-minutes: 40
     env: { CMAKE_GENERATOR: Ninja }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: brew install ninja && rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with: { path: "~/.cargo/registry\ntarget", key: "macos-${{ hashFiles('Cargo.lock') }}" }
       - run: cargo test --release
       - run: cargo build --release

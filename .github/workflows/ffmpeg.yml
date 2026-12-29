@@ -10,21 +10,21 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         id: c
         with: { path: vendor, key: "ffmpeg-linux-${{ hashFiles('scripts/build_ffmpeg.sh') }}" }
       - if: steps.c.outputs.cache-hit != 'true'
         run: sudo apt-get update -q && sudo apt-get install -qy nasm ninja-build meson cmake pkg-config && scripts/build_ffmpeg.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: ffmpeg-linux, path: vendor/ffmpeg }
   windows:
     if: inputs.system == 'windows'
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         id: c
         with: { path: vendor, key: "ffmpeg-windows-${{ hashFiles('scripts/build_ffmpeg.sh') }}" }
       - uses: msys2/setup-msys2@v2
@@ -35,5 +35,5 @@ jobs:
       - if: steps.c.outputs.cache-hit != 'true'
         shell: msys2 {0}
         run: scripts/build_ffmpeg.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: ffmpeg-windows, path: vendor/ffmpeg.exe }
