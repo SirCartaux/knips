@@ -2,7 +2,7 @@
 use super::*;
 use crate::{ffi::now, model::Combo, platform::{keys, tray_click, win}};
 use std::sync::{atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering}, mpsc, Arc, Mutex, OnceLock};
-use windows::{core::{BOOL, HRESULT}, Win32::{Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK}, System::{Com::IDataObject, LibraryLoader::GetModuleHandleW, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}}};
+use windows::{core::{BOOL, HRESULT}, Win32::{Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK}, System::{Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL}, LibraryLoader::GetModuleHandleW, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}}};
 const CLASS: PCWSTR = w!("KnipsInfo"); const WM_ICON: u32 = WM_APP + 1; const KEYSELECT: u32 = NIN_SELECT | NINF_KEY; const WM_CMD: u32 = WM_APP + 2; const WM_NEW: u32 = WM_APP + 3;
 static BAR: AtomicIsize = AtomicIsize::new(0); static STATE: Mutex<(String, u8)> = Mutex::new((String::new(), 0));
 fn bar() -> HWND { HWND(BAR.load(Ordering::Acquire) as *mut _) }
@@ -41,10 +41,12 @@ pub fn hotkeys(k: &[Combo], esc: bool) -> Vec<usize> {
 // ---- Ziehen ----------------------------------------------------------------------------------------------
 fn bitmap(q: &Pull) -> windows::core::Result<HBITMAP> { unsafe { let i = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: q.w as i32, biHeight: -(q.h as i32), biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() }; let mut b = std::ptr::null_mut(); let h = CreateDIBSection(None, &i, DIB_RGB_COLORS, &mut b, None, 0)?; std::ptr::copy_nonoverlapping(q.px.as_ptr(), b.cast::<u8>(), q.px.len()); Ok(h) } }
 /// Gibt der Ziehschleife von Windows Bescheid, wann losgelassen oder abgebrochen wurde.
-#[windows::core::implement(IDropSource)] struct Source { up: Arc<AtomicBool> }
+#[windows::core::implement(IDropSource)] struct Source { up: Arc<AtomicBool>, seen: AtomicU32 }
+/// Auskunft für den Prüfstand
+fn note() -> bool { static N: OnceLock<bool> = OnceLock::new(); *N.get_or_init(|| std::env::var_os("KNIPS_STATS").is_some()) }
 impl IDropSource_Impl for Source_Impl {
     fn QueryContinueDrag(&self, esc: BOOL, _: MODIFIERKEYS_FLAGS) -> HRESULT { if esc.as_bool() || unsafe { GetAsyncKeyState(VK_ESCAPE.0.into()) } < 0 { DRAGDROP_S_CANCEL } else if self.up.load(Ordering::Acquire) { DRAGDROP_S_DROP } else { S_OK } }
-    fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT { DRAGDROP_S_USEDEFAULTCURSORS }
+    fn GiveFeedback(&self, e: DROPEFFECT) -> HRESULT { if note() && self.seen.swap(e.0, Ordering::Relaxed) != e.0 { let mut c = [0u16; 64]; let at = mouse().unwrap_or_default(); let n = unsafe { GetClassNameW(WindowFromPoint(POINT { x: at.0, y: at.1 }), &mut c) }; eprintln!("Ziehen über {} bei {at:?}: Wirkung {}", String::from_utf16_lossy(&c[..n as usize]), e.0); } DRAGDROP_S_USEDEFAULTCURSORS }
 }
 /// Eigener Thread, damit die Oberfläche beim Ziehen weiterläuft. Er teilt sich den Tastenzustand mit dem Fenster.
 pub fn drag(w: &winit::window::Window, l: Vec<Pull>, lifted: impl Fn() + Send + 'static, done: impl Fn(bool) + Send + 'static) {
@@ -53,8 +55,9 @@ pub fn drag(w: &winit::window::Window, l: Vec<Pull>, lifted: impl Fn() + Send + 
         let _ = OleInitialize(None); let me = GetCurrentThreadId(); let _ = AttachThreadInput(me, ui, true); let from = win::press_at(); let mut m = MSG::default(); let _ = PeekMessageW(&mut m, None, WM_USER, WM_USER, PM_NOREMOVE); // legt die Warteschlange an
         let (up, end) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0))); let files: Vec<_> = l.iter().map(|q| wide(&q.file)).collect(); let pics = { let (up, end) = (up.clone(), end.clone()); std::thread::spawn(move || carry(&l, from, me, &up, &end, lifted)) };
         let r = (|| -> windows::core::Result<bool> {
-            let ids: Vec<_> = files.iter().map(|f| ILCreateFromPathW(p(f))).filter(|q| !q.is_null()).collect(); let k: Vec<_> = ids.iter().map(|q| q.cast_const()).collect(); let d: windows::core::Result<IDataObject> = SHCreateDataObject(None, Some(&k), None); for i in ids { ILFree(Some(i)); } let d = d?;
-            let s: IDropSource = Source { up }.into(); let mut e = DROPEFFECT_NONE; let h = DoDragDrop(&d, &s, DROPEFFECT_COPY | DROPEFFECT_LINK, &mut e); h.ok()?; Ok(h == DRAGDROP_S_DROP && e != DROPEFFECT_NONE)
+            let ids: Vec<_> = files.iter().map(|f| ILCreateFromPathW(p(f))).filter(|q| !q.is_null()).collect(); let k: Vec<_> = ids.iter().map(|q| q.cast_const()).collect(); let d = SHCreateShellItemArrayFromIDLists(&k).and_then(|a| a.BindToHandler::<_, IDataObject>(None, &BHID_DataObject)); for i in ids { ILFree(Some(i)); } let d = d?; // wie der Explorer: samt Dateiliste, die andere Programme erwarten
+            if note() { let f = FORMATETC { cfFormat: CF_HDROP.0, dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32, ..Default::default() }; eprintln!("Dateiliste dabei: {:?}", d.QueryGetData(&f)); }
+            let s: IDropSource = Source { up, seen: AtomicU32::new(99) }.into(); let mut e = DROPEFFECT_NONE; let h = DoDragDrop(&d, &s, DROPEFFECT_COPY | DROPEFFECT_LINK, &mut e); if note() { eprintln!("Ablage: {h:?}, Wirkung {}", e.0); } h.ok()?; Ok(h == DRAGDROP_S_DROP && e != DROPEFFECT_NONE)
         })(); let _ = AttachThreadInput(me, ui, false); let ok = r.unwrap_or_else(|e| { eprintln!("Ziehen: {}", e.message()); false });
         end.store(if ok { 1 } else { 2 }, Ordering::Release); let _ = pics.join(); done(ok); OleUninitialize();
     });
