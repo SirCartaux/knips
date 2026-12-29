@@ -78,6 +78,10 @@ pub fn dry() -> bool { cfg!(any(debug_assertions, feature = "probe")) && std::en
 pub fn reveal<P: AsRef<Path>>(p: &[P]) { if dry() || p.is_empty() { return; } let l: Vec<Obj> = p.iter().map(|p| url(p.as_ref())).collect(); unsafe { let _: () = msg_send![&*ws(), activateFileViewerSelectingURLs: &*nsarr(&l)]; } }
 pub fn open_path(p: &Path) { if dry() { return; } unsafe { let _: bool = msg_send![&*ws(), openURL: &*url(p)]; } }
 pub fn open_url(s: &str) { if dry() { return; } unsafe { let u: Option<Obj> = msg_send![class!(NSURL), URLWithString: &*ns(s)]; if let Some(u) = u { let _: bool = msg_send![&*ws(), openURL: &*u]; } } }
+/// Knips' eigene Leisten fehlen in Aufnahmen von selbst.
+pub const OWN_HIDDEN: bool = true;
+pub fn own_picker() -> bool { false }
+pub fn key_note() -> &'static str { "Diese Kombination benutzt schon ein anderes Programm." }
 pub fn front_app() -> String { unsafe { let a: Option<Obj> = msg_send![&*ws(), frontmostApplication]; a.map_or_else(String::new, |a| str_of(msg_send![&*a, localizedName])) } }
 
 // ---- Zwischenablage --------------------------------------------------------------------------------------

@@ -30,6 +30,7 @@ pub fn placed(w: &Window, r: [i32; 4], k: Kind) { if k.panel() { unsafe { let _ 
 pub fn gone(_: &Window) {} pub fn shape(_: &Window, _: &[[i32; 4]]) {} pub fn paint(_: &Window, _: usize, _: usize, _: &[u8]) {}
 /// Holt das Fenster nach vorn, auch wenn der Anstoß von einem Tastenkürzel kam.
 pub fn focus(w: &Window) { unsafe { let h = hwnd(w); let f = GetForegroundWindow(); if f == h { return; } let (me, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(f, None)); let link = other != 0 && other != me && AttachThreadInput(me, other, true).as_bool(); let _ = SetForegroundWindow(h); let _ = SetFocus(Some(h)); if link { let _ = AttachThreadInput(me, other, false); } } }
+pub fn own_picker() -> bool { false } pub fn keys_work() -> bool { true } pub fn see_through() -> bool { true }
 pub fn begin() { shell::start_tray(); } pub fn end() { shell::end_tray(); }
 
 pub fn monitor(r: [i32; 4]) -> HMONITOR { unsafe { MonitorFromPoint(POINT { x: r[0] + r[2] / 2, y: r[1] + r[3] / 2 }, MONITOR_DEFAULTTONEAREST) } }

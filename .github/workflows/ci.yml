@@ -27,6 +27,37 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pruefung-windows, path: pruefung/ergebnis }
+  linux:
+    needs: ffmpeg
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}", restore-keys: "linux-${{ hashFiles('Cargo.lock') }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: ffmpeg-linux, path: vendor }
+      - run: sudo apt-get update -q && sudo apt-get install -qy ninja-build pkg-config libpipewire-0.3-dev && rustup toolchain install stable --profile minimal && rustup default stable && chmod +x vendor/ffmpeg
+      - run: cargo test --release --features probe
+      - run: cargo build --release --features probe
+      - uses: actions/upload-artifact@v4
+        with: { name: knips-linux-probe, path: target/release/knips }
+  linux-x11:
+    needs: linux
+    strategy: { fail-fast: false, matrix: { compositor: [picom, ohne] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ffmpeg-linux, path: vendor }
+      - uses: actions/download-artifact@v4
+        with: { name: knips-linux-probe, path: target/release }
+      - run: sudo apt-get update -q && sudo apt-get install -qy xvfb openbox picom xdotool xclip python3-tk python3-venv pulseaudio pulseaudio-utils mesa-vulkan-drivers libgl1-mesa-dri libegl1 dbus-x11 x11-utils && python3 -m venv --system-site-packages venv && venv/bin/pip install -q pillow tkinterdnd2
+      - run: chmod +x vendor/ffmpeg target/release/knips && KNIPS_COMPOSITOR=${{ matrix.compositor }} pruefung/x11.sh venv/bin/python pruefung/ergebnis
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "pruefung-x11-${{ matrix.compositor }}", path: pruefung/ergebnis }
   macos:
     runs-on: macos-15
     timeout-minutes: 40

@@ -105,7 +105,10 @@ impl App {
     pub fn screen_here(&self) -> pf::Scr { let m = pf::mouse(); let s = pf::screens(); s.iter().find(|s| s.r.has(m)).or(s.first()).cloned().unwrap_or(pf::Scr { id: 0, r: Rect::default(), vis: Rect::default(), scale: 2.0, hz: 60.0, name: String::new() }) }
     // ---- Auswahl ------------------------------------------------------------------------------------------------------------
     pub fn begin(&mut self, video: bool, mode: Mode, bar: bool, clip: bool) {
-        if self.pick.is_some() { return; } let ids: Vec<u32> = pf::screens().iter().map(|s| s.id).collect(); let front = pf::front_app();
+        if self.pick.is_some() { return; }
+        // Wählt der Desktop das Fenster selbst aus, entfällt Knips' eigene Auswahl.
+        if mode == Mode::Window && !bar && pf::own_picker() { self.pick = Some(Pick { video, mode, bar, clip, sel: None, drag: None, wins: capture::windows(), hover: None, front: pf::front_app(), born: now(), wait: false, options: false, shots: vec![] }); return self.commit(mode, Some(0), None, false); }
+        let ids: Vec<u32> = pf::screens().iter().map(|s| s.id).collect(); let front = pf::front_app();
         // Das Fadenkreuz steht sofort; das eingefrorene Bild rutscht darunter, sobald macOS es liefert. Knips' eigene Fenster sind darin ausgeblendet.
         let freeze = !video && !bar && self.set.shots.freeze; let t = now(); if freeze && !pf::ERST_BILD { let cur = self.set.shots.cursor; capture::displays(ids.clone(), cur, win::keep_ids(), move |r| pf::post(move |a| a.frozen(t, r))); }
         // Ohne durchsichtige Auswahl kommt zuerst das Bild, dann das Fenster darüber.
@@ -142,12 +145,12 @@ impl App {
     /// Zeigt den Countdown und führt danach aus. Ohne Wartezeit sofort.
     pub fn countdown(&mut self, screen: u32, at: P2, secs: u32, act: impl FnOnce(&mut App) + 'static) {
         if secs == 0 { return act(self); } let Some(s) = pf::screens().into_iter().find(|s| s.id == screen) else { return act(self) }; if !pf::dry() { pf::keys::esc(true); } self.count = Some(Count { until: now() + f64::from(secs), total: f64::from(secs), act: Some(Box::new(act)), shown: 0 });
-        win::close(Kind::Frame); let c = p2(at.x.clamp(s.r.x + 130.0, s.r.r() - 130.0), at.y.clamp(s.r.y + 130.0, s.r.b() - 130.0)); let w = win::open(self, Kind::Frame, rect(c.x - 130.0, c.y - 130.0, 260.0, 260.0)); w.show(false); self.open_hud(&s);
+        win::close(Kind::Frame); let c = p2(at.x.clamp(s.r.x + 130.0, s.r.r() - 130.0), at.y.clamp(s.r.y + 130.0, s.r.b() - 130.0)); let w = win::open(self, Kind::Frame, rect(c.x - 130.0, c.y - 130.0, 260.0, 260.0)); w.show(false); self.open_hud(&s, None);
     }
     pub fn count_step(&mut self) { let Some(c) = &mut self.count else { return }; let left = c.until - now(); let n = left.ceil().max(0.0) as u32; if n != c.shown && n > 0 { c.shown = n; sound(&self.set, Klang::Tick); } if left <= 0.0 { self.count_go(); } }
     pub fn count_go(&mut self) { if let Some(mut c) = self.count.take() { pf::keys::esc(false); win::close(Kind::Frame); win::close(Kind::Hud); if let Some(f) = c.act.take() { pf::later(f); } } }
     pub fn count_stop(&mut self) { pf::keys::esc(false); self.count = None; win::close(Kind::Frame); win::close(Kind::Hud); }
-    fn open_hud(&mut self, s: &pf::Scr) { win::close(Kind::Hud); let (w, h) = (460.0, 110.0); let v = win::open(self, Kind::Hud, rect(s.vis.cx() - w * 0.5, s.vis.b() - h - 6.0, w, h)); v.show(false); }
+    fn open_hud(&mut self, s: &pf::Scr, keep_off: Option<Rect>) { win::close(Kind::Hud); let (w, h) = (460.0, 110.0); let x = s.vis.cx() - w * 0.5; let Some(r) = [s.vis.b() - h - 6.0, s.vis.y + 6.0].into_iter().map(|y| rect(x, y, w, h)).find(|r| !keep_off.is_some_and(|k| k.hits(*r))) else { return }; let v = win::open(self, Kind::Hud, r); v.show(false); }
     // ---- Foto ablegen ------------------------------------------------------------------------------------------------------------
     /// Nimmt ein fertiges Bild an: Rohfassung sichern, Zwischenablage, Karte, dann Kompression.
     pub fn take(&mut self, img: CgImg, app: String, clip: bool) {
@@ -258,7 +261,9 @@ impl App {
     pub fn record(&mut self, mut o: record::Opt, screen: u32, region: Option<Rect>, app: String) {
         if self.rec.is_some() { return; } if o.mic.is_some() && record::mic_state() != 3 { if record::mic_state() == 0 { record::ask_mic(move |ok| { let (o, app) = (o.clone(), app.clone()); pf::post(move |a| { let mut o = o; if !ok { o.mic = None; } a.record(o, screen, region, app); }); }); return; } o.mic = None; self.snack(ic::MIC_OFF, "Kein Zugriff auf das Mikrofon. Die Aufnahme läuft ohne."); }
         let id = self.new_id(); o.out = self.store.cache.join(format!("{id}.mp4")); for c in self.ctls.values() { c.hold(true); } self.rec = Some(Session { rec: None, id, app, region, opt: o.clone(), born: now(), stopping: false, ending: false, level: 0.0 }); let Some(s) = pf::screens().into_iter().find(|s| s.id == screen) else { return };
-        if let Some(r) = region { let f = win::open(self, Kind::Frame, rect(s.r.x + r.x, s.r.y + r.y, r.w, r.h).inset(-10.0)); f.show(false); } self.open_hud(&s);
+        if let Some(r) = region { let f = win::open(self, Kind::Frame, rect(s.r.x + r.x, s.r.y + r.y, r.w, r.h).inset(-10.0)); f.show(false); }
+        // Wo Knips' Leisten mit aufs Bild kämen, weicht die Anzeige aus oder entfällt; Symbol und Kürzel stoppen die Aufnahme genauso.
+        let area = if pf::OWN_HIDDEN || matches!(o.target, Target::Window(_)) { None } else { Some(region.map_or(s.r, |r| r.off(s.r.x, s.r.y))) }; self.open_hud(&s, area);
         let t0 = now(); record::start(o, pf::wake, move |r| pf::post(move |a| match r { Ok(rec) => { if a.stats { eprintln!("Aufnahme läuft nach {:.0} ms", (now() - t0) * 1e3); } sound(&a.set, Klang::Start); match &mut a.rec { Some(s) if s.id == id && !s.stopping => s.rec = Some(rec), _ => { let f = rec.out.clone(); rec.stop(move |_| { let _ = std::fs::remove_file(f); }); if a.rec.as_ref().is_some_and(|s| s.id == id) { a.rec_over(); } } } } Err(e) => { if a.rec.as_ref().is_none_or(|s| s.id != id) { return; } a.rec_over(); a.fail(format!("Die Aufnahme ließ sich nicht starten: {e}")); } }));
     }
     fn rec_over(&mut self) { self.rec = None; win::close(Kind::Frame); win::close(Kind::Hud); win::status("", 0); for c in self.ctls.values() { c.hold(false); } }

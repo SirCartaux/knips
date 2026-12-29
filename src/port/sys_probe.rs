@@ -27,5 +27,6 @@ struct Test(usize, usize, usize); impl Source for Test { fn size(&self) -> (usiz
 pub fn source(a: &Area, _: bool, _: u32) -> Result<Box<dyn Source>, String> { let r = match a { Area::Screen(s, r, _) => r.unwrap_or(*s), Area::Window(_) => [0, 0, 900, 600] }; Ok(Box::new(Test(r[2] as usize, r[3] as usize, 0))) }
 pub fn listen(mic: Option<&str>, stop: &AtomicBool, f: &mut dyn FnMut(f64, &[f32])) -> Result<(), String> { let ch = if mic.is_some() { 1 } else { 2 }; let mut n = 0usize; while !stop.load(Ordering::Acquire) { std::thread::sleep(Duration::from_millis(10)); let b: Vec<f32> = (0..480).flat_map(|i| { let v = ((n + i) as f32 * std::f32::consts::TAU * 440.0 / 48000.0).sin() * 0.2; std::iter::repeat_n(v, ch) }).collect(); n += 480; f(crate::ffi::now() - 0.01, &b); } Ok(()) }
 pub fn stream(f: &mut dyn FnMut(&mut [f32]) -> bool) { let mut b = vec![0f32; 960]; while f(&mut b) { std::thread::sleep(Duration::from_millis(10)); } }
+pub fn own_picker() -> bool { false } pub fn keys_work() -> bool { true } pub fn see_through() -> bool { true }
 pub fn hand_over(_: u32) -> bool { false }
 pub fn mics() -> Vec<(String, String)> { vec![("test".into(), "Testmikrofon".into())] } pub fn mic_state() -> isize { 3 }

@@ -27,7 +27,7 @@ pub fn displays(ids: Vec<u32>, cursor: bool, _keep: Vec<u32>, then: impl FnOnce(
     let s: Vec<pf::Scr> = pf::screens().into_iter().filter(|s| ids.contains(&s.id)).collect(); if s.is_empty() { return then(Err("Bildschirm nicht gefunden".into())); } let px: Vec<[i32; 4]> = s.iter().map(|s| pf::px_of(s.r)).collect(); let hid = win::veil();
     std::thread::spawn(move || {
         let t = now(); if hid { std::thread::sleep(std::time::Duration::from_millis(sys::SETTLE_MS)); } let r = sys::grab(&px, cursor); if hid { pf::post(|_| win::unveil()); } if std::env::var_os("KNIPS_STATS").is_some() { eprintln!("Bildschirm gelesen in {:.0} ms", (now() - t) * 1e3); }
-        then(r.map(|v| v.into_iter().zip(s).map(|(p, s)| Shot { img: Arc::new(CgImg(Arc::new(p))), display: s.id, scale: s.scale }).collect()));
+        then(r.map(|v| v.into_iter().zip(s).map(|(p, s)| { let scale = p.w as f32 / s.r.w.max(1.0); Shot { img: Arc::new(CgImg(Arc::new(p))), display: s.id, scale } }).collect()));
     });
 }
 /// Fotografiert ein einzelnes Fenster, wahlweise mit Schatten.

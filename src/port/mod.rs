@@ -64,6 +64,11 @@ pub fn dry() -> bool { cfg!(any(debug_assertions, feature = "probe")) && std::en
 pub fn reveal<P: AsRef<Path>>(p: &[P]) { if dry() || p.is_empty() { return; } let v: Vec<PathBuf> = p.iter().map(|p| p.as_ref().to_path_buf()).collect(); std::thread::spawn(move || sys::reveal(&v)); }
 pub fn open_path(p: &Path) { if !dry() { sys::open(p.as_os_str()); } }
 pub fn open_url(s: &str) { if !dry() { sys::open(s.as_ref()); } }
+/// Wählt der Desktop Fenster mit einem eigenen Dialog aus?
+pub const OWN_HIDDEN: bool = sys::HIDDEN_PANELS;
+pub fn own_picker() -> bool { sys::own_picker() }
+/// Warum ein Kürzel nicht geht.
+pub fn key_note() -> &'static str { if sys::keys_work() { "Diese Kombination benutzt schon ein anderes Programm." } else { "Dein Desktop vergibt Kürzel nur selbst. Trage dort zum Beispiel „knips --bereich“ ein." } }
 pub fn front_app() -> String { sys::front() }
 
 // ---- Zwischenablage --------------------------------------------------------------------------------------
@@ -119,7 +124,7 @@ pub fn tray_icon(n: usize, mode: u8) -> Vec<u8> {
 const CLI: [(&str, crate::model::Action); 10] = { use crate::model::Action as A; [("--bereich", A::Region), ("--fenster", A::Window), ("--bildschirm", A::Screen), ("--leiste", A::Toolbar), ("--aufnehmen", A::RecordRegion), ("--aufnehmen-bildschirm", A::RecordScreen), ("--bereich-kopieren", A::RegionClip), ("--bildschirm-kopieren", A::ScreenClip), ("--pause", A::Pause), ("--wiederholen", A::Repeat)] };
 /// Auftrag aus der Befehlszeile: 0 = Fenster öffnen, 1 = nichts, ab 2 eine Aktion.
 fn order() -> u32 { std::env::args().skip(1).find_map(|a| if a == "--hintergrund" { Some(1) } else { CLI.iter().position(|c| c.0 == a).map(|i| i as u32 + 2) }).unwrap_or(0) }
-pub fn command(n: u32) { post(move |a| match n { 0 => a.open_main(None), 1 => {} n => if let Some(c) = CLI.get(n as usize - 2) { a.action(c.1); } }); }
+pub fn command(n: u32) { post(move |a| match n { 0 => if a.rec.is_some() { a.stop_rec(false); } else { a.open_main(None); }, 1 => {} n => if let Some(c) = CLI.get(n as usize - 2) { a.action(c.1); } }); }
 /// Läuft Knips schon, übernimmt es den Auftrag, und dieser zweite Start endet hier.
 pub fn single() -> bool { if dry() { return false; } let n = order(); if sys::hand_over(n) { return true; } if n > 1 { command(n); } false }
 
