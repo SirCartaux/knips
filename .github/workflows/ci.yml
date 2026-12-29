@@ -26,8 +26,11 @@ jobs:
       - uses: actions/cache/save@v4
         with: { path: "~/.cargo/registry\ntarget", key: "windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}" }
       - run: pip install pillow tkinterdnd2
+      # Virtuelle Soundkarte, damit sich auch der Ton prüfen lässt; nur auf dieser Prüfmaschine
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925
       - run: python -X utf8 pruefung/pruefe.py target/release/knips.exe pruefung/ergebnis
         timeout-minutes: 10
+        env: { KNIPS_TON: "1" }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pruefung-windows, path: pruefung/ergebnis }
