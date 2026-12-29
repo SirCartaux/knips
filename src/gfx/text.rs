@@ -88,6 +88,7 @@ impl Fonts {
     }
     fn shape(&mut self, text: &str, s: Style) -> Line {
         let id = self.base(s.key()); let f = self.sized(id, s.size);
+        if f.is_null() { return Line { gl: vec![], w: 0.0, asc: s.size, desc: 0.0, cap: s.size * 0.7, size: s.size, carets: vec![(0, 0.0), (text.len(), 0.0)] }; } // Platzhalter ohne Schriften: lieber kein Text als ein Absturz
         unsafe {
             let (asc, desc, cap) = (CTFontGetAscent(f) as f32, CTFontGetDescent(f) as f32, CTFontGetCapHeight(f) as f32);
             let str_ = cfstr(text); let at = cfdict(&[(kCTFontAttributeName, f)]);

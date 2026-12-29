@@ -41,9 +41,11 @@ pub fn entry_menu(a: &mut App, w: &W, at: P2, i: u64) {
     if e.video && a.ctls.contains_key(&i) { v.push(mi(ic::CANCEL, "Kompression abbrechen", move |a| if let Some(c) = a.ctls.get(&i) { c.cancel(); })); } else if e.video && e.path.is_some() { v.push(mi(ic::COMPRESS, "Noch einmal komprimieren", move |a| a.queue_vid(i, false))); } v.push(msep()); v.push(mi(ic::DELETE, "In den Papierkorb", move |a| a.delete(i)).danger()); a.open_menu(w.id, at, v); ui_wake(w);
 }
 fn ui_wake(w: &W) { w.request(); }
-/// Zieht eine Aufnahme als Datei aus dem Fenster; das Ziehbild zeichnet der eigene Renderer.
-pub fn drag_out(a: &mut App, w: &W, i: u64, src: Rect, grab: P2) -> bool {
-    if w.dragging() { return false; } let Some(f) = a.drag_file(i) else { return false }; let Some(e) = a.entry(i).cloned() else { return false }; let s = (200.0 / src.w.max(src.h)).min(1.0); let (cw, ch) = (src.w * s, src.h * s); let size = p2(cw + 40.0, ch + 46.0); let mut u = Ui::new(); std::mem::swap(&mut u.f, &mut a.fonts); u.th = a.th; u.size = size; let sc = w.win.backingScaleFactor() as f32; u.f.scale = sc; u.f.exact = true; u.reduce = true; u.begin(now());
-    let r = rect(20.0, 16.0, cw, ch); u.d.push_xf(Xf::about(r.center(), 1.0, -0.035)); let th = u.th; u.card(r.inset(-5.0), 20.0, th.sc_lowest, 0.9); if let Some(img) = a.img.get(e.file().unwrap_or(&f), 640) { u.d.image(img.tex, r, 15.0, cover(img, r), 1.0); } u.d.pop_xf(); let ext = f.extension().map_or(String::new(), |x| x.to_string_lossy().to_uppercase()); pill(&mut u, p2(r.r() - 14.0, r.b() + 6.0), &ext, 11.5, th.primary, th.on_primary);
-    let (pw, ph, px) = a.gpu.offscreen(&u.d, &mut u.f, (size.x, size.y), sc, [0.0; 4]); u.f.exact = false; std::mem::swap(&mut u.f, &mut a.fonts); let at = p2(20.0 + (grab.x - src.x) * s, 16.0 + (grab.y - src.y) * s); let ok = w.start_drag(&f, pw, ph, &px, size, at); if !ok { a.drag_done(false); } ok
+/// So liegt ein Bild gerade im Fenster: Textur, Fläche, Eckenradius, Ausschnitt.
+pub type Pic = (Img, Rect, f32, [f32; 4]);
+/// Zieht eine Aufnahme als Datei aus dem Fenster. An der Maus hängt genau das Bild, das eben noch hier lag, in gleicher Größe.
+/// Gezeichnet wird mit den Schriften des Fensters: `a.fonts` ist während eines Bildes nur ein leerer Platzhalter.
+pub fn drag_out(a: &mut App, w: &W, ui: &mut Ui, i: u64, (img, r, rad, uv): Pic) -> bool {
+    if w.dragging() { return false; } let Some(f) = a.drag_file(i) else { return false }; let mut d = Draw::default(); d.image(img.tex, rect(0.0, 0.0, r.w, r.h), rad, uv, 1.0); let size = p2(r.w.ceil(), r.h.ceil());
+    let (pw, ph, px) = a.gpu.offscreen(&d, &mut ui.f, (size.x, size.y), w.win.backingScaleFactor() as f32, [0.0; 4]); let ok = w.start_drag(&f, pw, ph, &px, rect(r.x, r.y, size.x, size.y)); if !ok { a.drag_done(false); } ok
 }

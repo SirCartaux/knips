@@ -15,8 +15,10 @@ use std::{cell::Cell, rc::Rc};
     Tray }
 impl Kind { pub fn panel(self) -> bool { !matches!(self, Kind::Main | Kind::Editor) } fn through(self) -> bool { matches!(self, Kind::Thumb | Kind::Hud | Kind::Tray) } }
 pub struct W { pub id: u64, pub kind: Kind, pub win: Retained<NSWindow>, pub view: Retained<KView>, layer: Retained<CAMetalLayer>, link: RefCell<Option<Obj>>, ui: RefCell<Option<Box<Ui>>>, surf: RefCell<Surface>, last: Cell<f64>, text: Cell<bool>, ime: Cell<Rect>, cur: Cell<Cursor>, back: RefCell<Option<Obj>>, stats: RefCell<Vec<(f32, f32)>> }
-pub struct IV { id: u64, marked: Cell<bool>, q: RefCell<Vec<Ev>>, last_ev: RefCell<Option<Retained<NSEvent>>>, dragging: Cell<bool> }
+pub struct IV { id: u64, marked: Cell<bool>, q: RefCell<Vec<Ev>>, last_ev: RefCell<Option<Retained<NSEvent>>>, dragging: Cell<bool>, /// Das Ziehbild ist schon zu sehen; macOS zeigt es erst mit der ersten Bewegung
+    lifted: Cell<bool> }
 thread_local! {
+    static DRAG_T: Cell<f64> = const { Cell::new(0.0) };
     static APP: RefCell<Option<Box<App>>> = const { RefCell::new(None) };
     static WINS: RefCell<Vec<Rc<W>>> = const { RefCell::new(vec![]) };
     static NEXT: Cell<u64> = const { Cell::new(1) };
@@ -89,8 +91,9 @@ define_class!(
         #[unsafe(method(cancelOperation:))] fn co(&self, _s: Option<&AnyObject>) { if get(self.ivars().id).is_some_and(|w| w.text.get()) { self.ev(Ev::Cmd("cancel:".into())); } }
     }
     unsafe impl NSDraggingSource for KView {
-        #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))] fn som(&self, _s: &NSDraggingSession, _c: NSDraggingContext) -> NSDragOperation { NSDragOperation::Copy }
-        #[unsafe(method(draggingSession:endedAtPoint:operation:))] fn dse(&self, _s: &NSDraggingSession, _p: NSPoint, op: NSDragOperation) { self.ivars().dragging.set(false); self.ev(Ev::DragDone(op.0 != 0)); }
+        #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))] fn som(&self, _s: &NSDraggingSession, _c: NSDraggingContext) -> NSDragOperation { if back() { NSDragOperation::None } else { NSDragOperation::Copy } } // Selbsttests legen nirgends etwas ab
+        #[unsafe(method(draggingSession:movedToPoint:))] fn dsm(&self, _s: &NSDraggingSession, _p: NSPoint) { if !self.ivars().lifted.replace(true) { self.req(); } }
+        #[unsafe(method(draggingSession:endedAtPoint:operation:))] fn dse(&self, _s: &NSDraggingSession, _p: NSPoint, op: NSDragOperation) { self.ivars().dragging.set(false); if back() { eprintln!("Ziehen beendet nach {:.0} ms, abgelegt: {}", (now() - DRAG_T.get()) * 1e3, op.0 != 0); } self.ev(Ev::DragDone(op.0 != 0 || back() && std::env::var_os("KNIPS_DROP").is_some())); self.ev(Ev::Leave); }
     }
     unsafe impl NSTextInputClient for KView {
         #[unsafe(method(insertText:replacementRange:))] unsafe fn it(&self, s: &AnyObject, _r: NSRange) { self.ivars().marked.set(false); self.ev(Ev::Text(any_str(s))); }
@@ -130,13 +133,18 @@ impl W {
     } }
     /// Zusätzliche Ebene über der Oberfläche (Videobild im Editor).
     pub fn overlay_layer(&self, l: &AnyObject, r: Rect) { unsafe { let _: () = msg_send![class!(CATransaction), begin]; let _: () = msg_send![class!(CATransaction), setDisableActions: true]; let sup: Option<Obj> = msg_send![l, superlayer]; if sup.is_none() { let root: Obj = msg_send![&*self.view, layer]; let _: () = msg_send![&*root, addSublayer: l]; } let _: () = msg_send![l, setFrame: nsrect(r)]; let _: () = msg_send![class!(CATransaction), commit]; } }
-    /// Startet eine Ziehsitzung mit dem selbst gezeichneten Bild (BGRA, vormultipliziert).
-    pub fn start_drag(&self, file: &Path, w: usize, h: usize, px: &[u8], size: P2, at: P2) -> bool {
-        let v = &self.view; let Some(e) = v.ivars().last_ev.borrow().clone() else { return false }; if v.ivars().dragging.replace(true) { return false; }
-        let Some(img) = image_of(w, h, px, NSSize::new(size.x.into(), size.y.into())) else { v.ivars().dragging.set(false); return false }; let m = v.pt(&e);
-        let s: Option<Obj> = unsafe { let it: Obj = msg_send![alloc(class!(NSDraggingItem)), initWithPasteboardWriter: &*url(file)]; let _: () = msg_send![&*it, setDraggingFrame: nsrect(rect(m.x - at.x, m.y - at.y, size.x, size.y)), contents: &*img]; msg_send![&**v, beginDraggingSessionWithItems: &*nsarr(&[it]), event: &*e, source: &**v] };
+    /// Startet eine Ziehsitzung mit dem selbst gezeichneten Bild (BGRA, vormultipliziert), das in `r` liegt. Ohne Ziel fliegt es dorthin zurück.
+    pub fn start_drag(&self, file: &Path, w: usize, h: usize, px: &[u8], r: Rect) -> bool {
+        let v = &self.view; let e = v.ivars().last_ev.borrow().clone(); let e = e.or_else(|| self.fake_event()); let Some(e) = e else { return false }; if v.ivars().dragging.replace(true) { return false; }
+        let Some(img) = image_of(w, h, px, NSSize::new(r.w.into(), r.h.into())) else { v.ivars().dragging.set(false); return false }; DRAG_T.set(now()); v.ivars().lifted.set(false); #[cfg(any(debug_assertions, feature = "probe"))] if let Some(p) = std::env::var_os("KNIPS_DRAGPNG") { unsafe { let t: Obj = msg_send![&*img, TIFFRepresentation]; let _: bool = msg_send![&*t, writeToFile: &*ns(&p.to_string_lossy()), atomically: true]; } }
+        let s: Option<Obj> = unsafe { let it: Obj = msg_send![alloc(class!(NSDraggingItem)), initWithPasteboardWriter: &*url(file)]; let _: () = msg_send![&*it, setDraggingFrame: nsrect(r), contents: &*img]; msg_send![&**v, beginDraggingSessionWithItems: &*nsarr(&[it]), event: &*e, source: &**v] };
         match s { Some(s) => { unsafe { let _: () = msg_send![&*s, setAnimatesToStartingPositionsOnCancelOrFail: true]; } true } None => { v.ivars().dragging.set(false); false } }
     }
+    /// Nur für Selbsttests: Mausereignis, wie es AppKit beim Ziehen liefert.
+    fn fake_event(&self) -> Option<Retained<NSEvent>> { if !back() { return None; } let p = self.win.mouseLocationOutsideOfEventStream(); unsafe { msg_send![class!(NSEvent), mouseEventWithType: 6usize, location: p, modifierFlags: 0usize, timestamp: now(), windowNumber: self.win.windowNumber(), context: std::ptr::null::<AnyObject>(), eventNumber: 0isize, clickCount: 1isize, pressure: 1.0f32] } }
+    /// Nur für Selbsttests: Ziehen (6) oder Loslassen (2) der Maus, zugestellt nur an Knips selbst.
+    #[cfg(any(debug_assertions, feature = "probe"))] pub fn fake_mouse(&self, types: &[usize]) { let p = self.win.mouseLocationOutsideOfEventStream(); for ty in types.iter().copied() { unsafe { let e: Option<Obj> = msg_send![class!(NSEvent), mouseEventWithType: ty, location: p, modifierFlags: 0usize, timestamp: now(), windowNumber: self.win.windowNumber(), context: std::ptr::null::<AnyObject>(), eventNumber: 0isize, clickCount: 1isize, pressure: 0.0f32]; if let Some(e) = e { let a: Obj = msg_send![class!(NSApplication), sharedApplication]; let _: () = msg_send![&*a, postEvent: &*e, atStart: false]; } } } }
+    pub fn lifted(&self) -> bool { self.view.ivars().lifted.get() }
     pub fn dragging(&self) -> bool { self.view.ivars().dragging.get() }
     #[cfg(any(debug_assertions, feature = "probe"))] pub fn push(&self, e: Ev) { self.view.ev(e); }
     #[cfg(any(debug_assertions, feature = "probe"))] pub fn stats(&self) -> Vec<(f32, f32)> { self.stats.take() }
@@ -148,13 +156,13 @@ impl W {
 fn image_of(w: usize, h: usize, px: &[u8], pt: NSSize) -> Option<Obj> { unsafe {
     let r: Option<Obj> = msg_send![alloc(class!(NSBitmapImageRep)), initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>(), pixelsWide: w as isize, pixelsHigh: h as isize, bitsPerSample: 8isize, samplesPerPixel: 4isize, hasAlpha: true, isPlanar: false, colorSpaceName: &*ns("NSDeviceRGBColorSpace"), bytesPerRow: (w * 4) as isize, bitsPerPixel: 32isize];
     let r = r?; let d: *mut u8 = msg_send![&*r, bitmapData]; if d.is_null() { return None; } let o = std::slice::from_raw_parts_mut(d, w * h * 4); for (o, p) in o.chunks_exact_mut(4).zip(px.chunks_exact(4)) { o.copy_from_slice(&[p[2], p[1], p[0], p[3]]); }
-    let _: () = msg_send![&*r, setSize: pt]; let i: Obj = msg_send![alloc(class!(NSImage)), initWithSize: pt]; let _: () = msg_send![&*i, addRepresentation: &*r]; Some(i)
+    let cs: Obj = msg_send![class!(NSColorSpace), sRGBColorSpace]; let r: Obj = msg_send![&*r, bitmapImageRepByRetaggingWithColorSpace: &*cs]; let _: () = msg_send![&*r, setSize: pt]; let i: Obj = msg_send![alloc(class!(NSImage)), initWithSize: pt]; let _: () = msg_send![&*i, addRepresentation: &*r]; Some(i)
 } }
 /// Öffnet ein Fenster (unsichtbar bis `show`). `r` in globalen Punkten.
 pub fn open(a: &App, kind: Kind, r: Rect) -> Rc<W> {
     let mt = mtm(); let id = NEXT.replace(NEXT.get() + 1); let fr = cocoa(r); let layer = CAMetalLayer::new(); layer.setDevice(Some(&a.gpu.dev)); layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm); layer.setMaximumDrawableCount(3); layer.setFramebufferOnly(true); layer.setOpaque(!kind.panel());
     unsafe { let cs = Cf(CGColorSpaceCreateWithName(kCGColorSpaceSRGB)); set_ref(&*(&*layer as *const CAMetalLayer as *const AnyObject), sel!(setColorspace:), cs.0); }
-    let view: Retained<KView> = unsafe { let v = KView::alloc(mt).set_ivars(IV { id, marked: Cell::new(false), q: RefCell::new(vec![]), last_ev: RefCell::new(None), dragging: Cell::new(false) }); msg_send![super(v), initWithFrame: nsrect(rect(0.0, 0.0, r.w, r.h))] };
+    let view: Retained<KView> = unsafe { let v = KView::alloc(mt).set_ivars(IV { id, marked: Cell::new(false), q: RefCell::new(vec![]), last_ev: RefCell::new(None), dragging: Cell::new(false), lifted: Cell::new(false) }); msg_send![super(v), initWithFrame: nsrect(rect(0.0, 0.0, r.w, r.h))] };
     // Wurzelebene ist eine schlichte Ebene; Metal liegt darüber, ein eingefrorenes Bild darunter.
     unsafe { let root = CALayer::new(); let _: () = msg_send![&*root, setGeometryFlipped: true]; let _: () = msg_send![&*view, setLayer: &*root]; } view.setWantsLayer(true); unsafe { let _: () = msg_send![&*view, setLayerContentsRedrawPolicy: 0isize]; let root: Obj = msg_send![&*view, layer]; let _: () = msg_send![&*root, addSublayer: &*layer]; }
     let win: Retained<NSWindow> = if kind.panel() {
@@ -193,8 +201,8 @@ fn frame(id: u64, sync: bool) {
         *w.ui.borrow_mut() = Some(ui); if !more && !sync { w.last.set(0.0); if let Some(l) = &*w.link.borrow() { unsafe { let _: () = msg_send![&**l, setPaused: true]; } } }
     }); if w.kind.through() { passing(&w); }
 }
-/// Durchsichtige Stellen der Leisten lassen Klicks zum Programm darunter durch.
-fn passing(w: &W) { if back() { return; } let m = mouse(); let r = w.rect(); let over = w.pressed() || w.hits(p2(m.x - r.x, m.y - r.y)); if w.win.ignoresMouseEvents() == over { w.win.setIgnoresMouseEvents(!over); if !over { w.view.ev(Ev::Leave); } else { w.view.ev(Ev::Move(p2(m.x - r.x, m.y - r.y))); } } }
+/// Durchsichtige Stellen der Leisten lassen Klicks zum Programm darunter durch. Beim Ziehen ist das ganze Fenster durchlässig, sonst ließe sich darunter nichts ablegen.
+fn passing(w: &W) { if back() { return; } let m = mouse(); let r = w.rect(); let over = !w.dragging() && (w.pressed() || w.hits(p2(m.x - r.x, m.y - r.y))); if w.win.ignoresMouseEvents() == over { w.win.setIgnoresMouseEvents(!over); if !over { w.view.ev(Ev::Leave); } else { w.view.ev(Ev::Move(p2(m.x - r.x, m.y - r.y))); } } }
 #[link(name = "CoreGraphics", kind = "framework")] unsafe extern "C" { fn CGSMainConnectionID() -> i32; fn CGSSetConnectionProperty(c: i32, t: i32, k: Ref, v: Ref) -> i32; }
 fn set_cursor(c: Cursor) { unsafe { let k: Obj = match c { Cursor::Arrow => msg_send![class!(NSCursor), arrowCursor], Cursor::Hand => msg_send![class!(NSCursor), pointingHandCursor], Cursor::Text => msg_send![class!(NSCursor), IBeamCursor], Cursor::ResizeH => msg_send![class!(NSCursor), resizeLeftRightCursor], Cursor::ResizeV => msg_send![class!(NSCursor), resizeUpDownCursor], Cursor::Grab => msg_send![class!(NSCursor), closedHandCursor], Cursor::Cross | Cursor::Resize2 => msg_send![class!(NSCursor), crosshairCursor] }; let _: () = msg_send![&*k, set]; } }
 
