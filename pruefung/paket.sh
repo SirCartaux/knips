@@ -10,8 +10,8 @@ W=$(mktemp -d); mkdir "$W/appimage" "$W/archiv"; cp "$P"/Knips-*-x86_64.AppImage
 S+=("$W/appimage/squashfs-root/AppRun" "$(echo "$W"/archiv/knips-*/knips)"); I=0
 for K in "${S[@]}"; do
   echo "== $PRETTY_NAME: $K"; F=$(dirname "$(readlink -f "$K")")/ffmpeg; "$F" -hide_banner -version | head -1; if ldd "$(readlink -f "$K")" | grep "not found"; then exit 1; fi
-  I=$((I + 1)); N=$B/$ID-$VERSION_ID-$I; XDG_RUNTIME_DIR=$(mktemp -d); export XDG_RUNTIME_DIR; dbus-run-session -- "$K" >"$N.log" 2>&1 & L=$!
+  I=$((I + 1)); N=$B/$ID-$VERSION_ID-$I; XDG_RUNTIME_DIR=$(mktemp -d); export XDG_RUNTIME_DIR; KNIPS_STATS=1 RUST_BACKTRACE=1 dbus-run-session -- "$K" >"$N.log" 2>&1 & L=$!
   D=; for _ in $(seq 60); do D=$(xdotool search --onlyvisible --name '^Knips$' 2>/dev/null | head -1 || true); [ -n "$D" ] && break; kill -0 $L 2>/dev/null || break; sleep 0.25; done; sleep 2
-  import -window root "$N.png"; cat "$N.log"; [ -n "$D" ] || { echo "kein Fenster"; exit 1; }
-  timeout 10 "$K" --bereich; sleep 2; import -window root "$N-bereich.png"; pkill -x knips; wait $L || true; echo "   in Ordnung"
+  import -window root "$N.png"; cat "$N.log"; [ -n "$D" ] || { echo "kein Fenster"; ps -ef | tail -15; for q in $(pgrep -x 'knips|AppRun' || true); do for t in /proc/$q/task/*; do echo "$(cat $t/comm) $(cat $t/wchan) $(cat $t/syscall)"; done; done; exit 1; }
+  timeout 10 "$K" --bereich; sleep 2; import -window root "$N-bereich.png"; pkill -x 'knips|AppRun'; wait $L || true; echo "   in Ordnung"
 done
