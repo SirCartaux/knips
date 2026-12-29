@@ -8,7 +8,8 @@
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | BSD 3-Clause | WebP |
 | [libxkbcommon](https://github.com/xkbcommon/libxkbcommon), [libxcb](https://xcb.freedesktop.org) | MIT | Tastatur, liegt AppImage und Archiv für Linux bei |
 | [oxipng](https://github.com/oxipng/oxipng) | MIT | PNG |
-| weitere Rust-Pakete | siehe `Cargo.lock` | |
+| [winit](https://github.com/rust-windowing/winit), [wgpu](https://github.com/gfx-rs/wgpu), [swash](https://github.com/dfrg/swash) | Apache 2.0, teils auch MIT | Fenster, Grafik und Schrift unter Windows und Linux |
+| weitere Rust-Pakete | `LIZENZEN.txt` in jedem Paket, erzeugt von `scripts/lizenzen.py` | |
 
 ## ffmpeg
 

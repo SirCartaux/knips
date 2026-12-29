@@ -31,6 +31,7 @@ Source: "..\target\release\knips.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\vendor\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
 Source: "..\THIRD_PARTY.md"; DestDir: "{app}"
+Source: "..\target\LIZENZEN.txt"; DestDir: "{app}"
 Source: "..\assets\OFL.txt"; DestDir: "{app}"
 [Icons]
 Name: "{group}\Knips"; Filename: "{app}\knips.exe"
