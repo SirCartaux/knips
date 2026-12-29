@@ -17,7 +17,7 @@ fn step(a: &mut App, t: &str, v: &[String]) -> Result<(), String> {
         "main" => a.open_main(s(0).parse().ok()), "aktion" => a.action(act_of(s(0))?), "kuerzel" => { let bad = pf::keys::set(&a.set.general.keys); println!("Kürzel angemeldet: {} · abgelehnt: {bad:?}", a.set.general.keys.iter().map(|k| k.1.text()).collect::<Vec<_>>().join(" ")); } "druecke" => { let r = if s(0) == "esc" { pf::keys::esc(true); pf::keys::simulate(None) } else { pf::keys::simulate(Some(act_of(s(0))?)) }; println!("Ereignis zugestellt: {r}"); } "schnell" => a.status_clicked(false),
         "loslassen" => win_of(s(0))?.fake_mouse(&[6, 2]), "bewege" => win_of(s(0))?.fake_mouse(&[6]), "maus" => { let w = win_of(s(0))?; w.push(Ev::Move(p2(f(1), f(2)))); } "ab" => { let w = win_of(s(0))?; w.push(Ev::Move(p2(f(1), f(2)))); w.push(Ev::Down(p2(f(1), f(2)), 0, 1, md(3))); } "rad" => win_of(s(0))?.push(Ev::Wheel(f(1), f(2), true, crate::ui::Phase::Changed)), "zoom" => win_of(s(0))?.push(Ev::Zoom(f(1))), "wahl" => { let v: Vec<usize> = a.log.iter().enumerate().filter(|(_, e)| a.picks.on.contains(&e.id)).map(|x| x.0).collect(); println!("Auswahl {v:?} · Fokus {:?} · Vorschau {:?}", a.picks.focus.and_then(|i| a.log.iter().position(|e| e.id == i)), a.edit.as_ref().map(|e| (a.log.iter().position(|x| x.id == e.id), e.peek, e.state()))); } "auf" => { let w = win_of(s(0))?; w.push(Ev::Up(p2(f(1), f(2)), 0)); }
         "klick" => { let w = win_of(s(0))?; let n = v[1..].join(" "); let (_, p) = w.seen().into_iter().find(|x| x.0 == n || x.0.starts_with(&n)).ok_or("Text nicht sichtbar")?; w.push(Ev::Move(p)); w.push(Ev::Down(p, 0, 1, m)); w.push(Ev::Up(p, 0)); } "taste" => { let w = win_of(s(0))?; w.push(Ev::Key(Key { code: f(1) as u16, ch: if s(2) == "-" { String::new() } else { s(2).into() }, mods: md(3), repeat: s(4) == "w" })); } "tippe" => { let w = win_of(s(0))?; w.push(Ev::Text(v[1..].join(" "))); } "befehl" => { let w = win_of(s(0))?; w.push(Ev::Menu(f(1) as u32)); }
-        "bild" => { let w = win_of(s(0))?; w.snapshot(a, Path::new(s(1))); } "texte" => { for (t, p) in win_of(s(0))?.seen() { println!("{:.0},{:.0} {t}", p.x, p.y); } } "fahrt" => fahrt()?, "fahrtbericht" => fahrtbericht(), "gpu" => { let w = win_of(s(0))?; let (m, t) = w.gpu_ms(a); println!("{}: Grafikkarte {m:.2} ms im Mittel, {t:.2} ms höchstens", s(0)); } "takt" => { let w = win_of(s(0))?; println!("{}: {}", s(0), win::report(&w.stats())); }
+        "bild" => { let w = win_of(s(0))?; w.snapshot(a, Path::new(s(1))); } "texte" => { for (t, p) in win_of(s(0))?.seen() { println!("{:.0},{:.0} {t}", p.x, p.y); } } "fahrt" => fahrt()?, "fahrtbericht" => fahrtbericht(), #[cfg(mac)] "gpu" => { let w = win_of(s(0))?; let (m, t) = w.gpu_ms(a); println!("{}: Grafikkarte {m:.2} ms im Mittel, {t:.2} ms höchstens", s(0)); } "takt" => { let w = win_of(s(0))?; println!("{}: {}", s(0), win::report(&w.stats())); }
         "fensterfoto" => { let v = crate::capture::windows(); for w in &v { println!("{} {} {:?}", w.id, w.app, w.r); } let w = v.iter().find(|w| w.app == s(0) || s(0).is_empty()).ok_or("kein Fenster")?; let (i, n) = (w.id, w.app.clone()); println!("Fenster {i}"); crate::capture::window(i, false, s(1) != "ohne", move |r| pf::post(move |a| match r { Ok(i) => a.take(i, n, false), Err(e) => println!("FEHLER {e}") })); }
         "bereich" => { let d = pf::screens()[0].id; a.commit(Mode::Region, None, Some((d, rect(f(0), f(1), f(2), f(3)))), false); } "loesche" => { let i = a.log.get(f(0) as usize).ok_or("leer")?.id; a.delete(i); } "karte" => { let i = a.log.get(f(0) as usize).ok_or("leer")?.id; a.add_card(i); } "editor" => { let i = a.log.get(f(0) as usize).ok_or("leer")?.id; a.open_editor(i); } "stopp" => a.stop_rec(false), "pause" => a.pause_rec(), "zu" => { a.close_window(Kind::Main); a.close_window(Kind::Editor); }
         "import" => { let p = crate::encode::read(Path::new(s(0))).ok_or("nicht lesbar")?; let i = crate::encode::cg_image(&p).ok_or("kein Bild")?; a.take(i, "Test".into(), s(1) == "clip"); }
@@ -27,11 +27,15 @@ fn step(a: &mut App, t: &str, v: &[String]) -> Result<(), String> {
     } Ok(())
 }
 
+#[cfg(mac)] pub use fahrt::*;
+#[cfg(not(mac))] fn fahrt() -> Result<(), String> { Err("nur unter macOS".into()) }
+#[cfg(not(mac))] fn fahrtbericht() {}
+#[cfg(mac)] mod fahrt { use super::*;
 // ---- Schnelle Mausfahrt über den echten Bildschirm: gleichmäßige Bewegung, damit sich jedes Stocken im Bild messen lässt ----
 static FAHRT: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
 const TEMPO: f64 = 3000.0; const WEG: f64 = 1100.0;
 fn weg(t: f64) -> (f64, f64, f64) { let s = t * TEMPO; let n = (s / WEG).floor(); let r = s - n * WEG; let rand = r.min(WEG - r) / TEMPO; if n as i64 % 2 == 0 { (300.0 + r, 1.0, rand) } else { (300.0 + WEG - r, -1.0, rand) } }
-fn fahrt() -> Result<(), String> {
+pub fn fahrt() -> Result<(), String> {
     #[link(name = "CoreGraphics", kind = "framework")] unsafe extern "C" { fn CGWarpMouseCursorPosition(p: objc2_foundation::NSPoint) -> i32; }
     if unsafe { crate::ffi::CGEventSourceSecondsSinceLastEventType(1, u32::MAX) } < 15.0 { return Err("Gerade wird am Rechner gearbeitet, keine Mausfahrt".into()); }
     let w = win_of("auswahl")?; let n: isize = unsafe { objc2::msg_send![&*w.win, windowNumber] }; let r = w.rect(); let old = pf::mouse(); crate::gfx::metal::SHOWN.lock().unwrap().clear(); let t0 = crate::ffi::now(); *FAHRT.lock().unwrap() = t0;
@@ -40,8 +44,9 @@ fn fahrt() -> Result<(), String> {
         let l = objc2_foundation::NSPoint { x: x - f64::from(r.x), y: f64::from(r.h) - (y - f64::from(r.y)) }; let e: Option<pf::Obj> = objc2::msg_send![objc2::class!(NSEvent), mouseEventWithType: 5usize, location: l, modifierFlags: 0usize, timestamp: crate::ffi::now(), windowNumber: n, context: std::ptr::null::<objc2::runtime::AnyObject>(), eventNumber: 0isize, clickCount: 0isize, pressure: 0f32];
         if let Some(e) = e { let app: pf::Obj = objc2::msg_send![objc2::class!(NSApplication), sharedApplication]; let _: () = objc2::msg_send![&*app, postEvent: &*e, atStart: false]; } }); std::thread::sleep(std::time::Duration::from_micros(2000)); } unsafe { CGWarpMouseCursorPosition(objc2_foundation::NSPoint { x: old.x.into(), y: old.y.into() }); } }); Ok(())
 }
-fn fahrtbericht() {
+pub fn fahrtbericht() {
     let t0 = *FAHRT.lock().unwrap(); let v: Vec<_> = crate::gfx::metal::SHOWN.lock().unwrap().iter().filter(|x| x.0 > t0 + 0.3 && x.0 < t0 + 2.4).copied().collect(); let q = |v: &mut Vec<f64>, p: f64| { v.sort_by(f64::total_cmp); v.get(((v.len() as f64 - 1.0) * p).max(0.0) as usize).copied().unwrap_or(0.0) };
     let mut gap: Vec<f64> = v.windows(2).map(|w| (w[1].0 - w[0].0) * 1e3).collect(); let mut lag: Vec<f64> = v.iter().filter_map(|&(t, x)| { let (a, d, r) = weg(t - t0); (r > 0.06).then(|| (a - f64::from(x)) * d / TEMPO * 1e3) }).collect(); let long = gap.iter().filter(|g| **g > 12.5).count();
     println!("Mausfahrt: {} Bilder gezeigt · Abstand ms p50 {:.2} p99 {:.2} max {:.2}, {long} Aussetzer · Rückstand ms p5 {:.1} p50 {:.1} p95 {:.1} max {:.1}", v.len(), q(&mut gap, 0.5), q(&mut gap, 0.99), q(&mut gap, 1.0), q(&mut lag, 0.05), q(&mut lag, 0.5), q(&mut lag, 0.95), q(&mut lag, 1.0));
+}
 }

@@ -5,6 +5,7 @@ use crate::{app::*, ffi::now, gfx::{icons as ic, *}, model::*, platform::{self a
 pub fn draw(a: &mut App, w: &W, ui: &mut Ui) {
     let all = rect(0.0, 0.0, ui.size.x, ui.size.y);
     if a.menu.as_ref().is_some_and(|m| m.win == w.id && !m.closing) { ui.blocked = true; }
+    w.paint_backdrop(a, ui, all);
     match w.kind { Kind::Main => gallery::main(a, w, ui, all), Kind::Editor => editor::draw(a, w, ui, all), Kind::Overlay(d) => overlay::draw(a, w, ui, d, all), Kind::Thumb => thumb::draw(a, w, ui, all), Kind::Hud => hud::draw(a, w, ui, all), Kind::Frame => hud::frame(a, w, ui, all), Kind::Tray => tray::draw(a, w, ui, all) }
     ui.blocked = false; menu(a, w, ui, all); if !w.kind.panel() { snacks(a, ui, all); } tip(ui, all);
 }

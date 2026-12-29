@@ -51,8 +51,9 @@ pub fn apple_keys() -> Vec<(Action, Combo)> { vec![(Action::Screen, Combo::new(2
 pub fn own_keys() -> Vec<(Action, Combo)> { apple_keys().into_iter().map(|(a, mut c)| { c.cmd = false; c.alt = true; (a, c) }).collect() }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)] #[serde(default)]
-pub struct General { pub welcomed: bool, pub login: bool, pub dock: bool, pub sounds: bool, pub replace_apple: bool, pub keys: Vec<(Action, Combo)>, pub theme: ThemeMode, pub accent: Accent, pub animations: bool }
-impl Default for General { fn default() -> Self { General { welcomed: false, login: false, dock: true, sounds: true, replace_apple: false, keys: own_keys(), theme: ThemeMode::System, accent: Accent::System, animations: true } } }
+pub struct General { pub welcomed: bool, pub login: bool, /// Auch ohne offenes Fenster im Dock; hieß früher `dock` und war an
+    pub dock_always: bool, pub sounds: bool, pub replace_apple: bool, pub keys: Vec<(Action, Combo)>, pub theme: ThemeMode, pub accent: Accent, pub animations: bool }
+impl Default for General { fn default() -> Self { General { welcomed: false, login: false, dock_always: false, sounds: true, replace_apple: false, keys: own_keys(), theme: ThemeMode::System, accent: Accent::System, animations: true } } }
 #[derive(Clone, PartialEq, Serialize, Deserialize)] #[serde(default)]
 pub struct Shots { pub folder: Option<String>, pub format: ImgFormat, pub quality: ImgQuality, pub effort: Effort, pub cursor: bool, pub shadow: bool, pub freeze: bool, pub loupe: bool, pub delay: u32 }
 impl Default for Shots { fn default() -> Self { Shots { folder: None, format: ImgFormat::Auto, quality: ImgQuality::Smart, effort: Effort::Hard, cursor: false, shadow: true, freeze: true, loupe: true, delay: 0 } } }

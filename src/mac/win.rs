@@ -124,7 +124,7 @@ impl W {
     pub fn rect(&self) -> Rect { let f = self.win.frame(); let top = screens().first().map_or(0.0, |s| s.r.h); rect(f.origin.x as f32, top - f.origin.y as f32 - f.size.height as f32, f.size.width as f32, f.size.height as f32) }
     pub fn set_rect(&self, r: Rect) { if self.rect() != r { self.win.setFrame_display(cocoa(r), false); } }
     /// Zeigt das Fenster; `key` nimmt auch die Tastatur an.
-    pub fn show(&self, key: bool) { if back() { self.win.orderBack(None); } else if self.kind.panel() { self.win.orderFrontRegardless(); if key { self.win.makeKeyWindow(); } } else { activate_app(); self.win.makeKeyAndOrderFront(None); } self.win.makeFirstResponder(Some(&self.view)); self.request(); }
+    pub fn show(&self, key: bool) { if back() { self.win.orderBack(None); } else if self.kind.panel() { self.win.orderFrontRegardless(); if key { self.win.makeKeyWindow(); } } else { dock_sync(true); activate_app(); self.win.makeKeyAndOrderFront(None); } self.win.makeFirstResponder(Some(&self.view)); self.request(); }
     pub fn scale(&self) -> f32 { self.win.backingScaleFactor() as f32 }
     pub fn is_key(&self) -> bool { self.win.isKeyWindow() }
     pub fn make_key(&self) { self.win.makeKeyWindow(); }
@@ -136,6 +136,8 @@ impl W {
         if let Some(i) = img { let l: Obj = msg_send![class!(CALayer), layer]; let _: () = msg_send![&*l, setFrame: self.view.bounds()]; set_ref(&l, sel!(setContents:), i.0); let root: Obj = msg_send![&*self.view, layer]; let _: () = msg_send![&*root, insertSublayer: &*l, atIndex: 0u32]; *self.back.borrow_mut() = Some(l); }
         let _: () = msg_send![class!(CATransaction), commit];
     } }
+    /// Das eingefrorene Bild liegt hier als eigene Ebene unter der Oberfläche.
+    pub fn paint_backdrop(&self, _: &mut App, _: &mut Ui, _: Rect) {}
     /// Zusätzliche Ebene über der Oberfläche (Videobild im Editor).
     pub fn overlay_layer(&self, l: &AnyObject, r: Rect) { unsafe { let _: () = msg_send![class!(CATransaction), begin]; let _: () = msg_send![class!(CATransaction), setDisableActions: true]; let sup: Option<Obj> = msg_send![l, superlayer]; if sup.is_none() { let root: Obj = msg_send![&*self.view, layer]; let _: () = msg_send![&*root, addSublayer: l]; } let _: () = msg_send![l, setFrame: nsrect(r)]; let _: () = msg_send![class!(CATransaction), commit]; } }
     /// Startet eine Ziehsitzung mit den selbst gezeichneten Bildern (BGRA, vormultipliziert). Ohne Ziel fliegen sie an ihren Platz zurück.
@@ -189,7 +191,7 @@ pub fn open(a: &App, kind: Kind, r: Rect) -> Rc<W> {
     WINS.with_borrow_mut(|v| v.push(w.clone())); w
 }
 pub fn close(k: Kind) { if let Some(w) = find(k) { close_id(w.id); } }
-pub fn close_id(id: u64) { let w = WINS.with_borrow_mut(|v| v.iter().position(|w| w.id == id).map(|i| v.remove(i))); if let Some(w) = w { if let Some(l) = w.link.borrow_mut().take() { unsafe { let _: () = msg_send![&*l, invalidate]; } } w.win.orderOut(None); w.win.setContentView(None); w.win.close(); } }
+pub fn close_id(id: u64) { let w = WINS.with_borrow_mut(|v| v.iter().position(|w| w.id == id).map(|i| v.remove(i))); if let Some(w) = w { if let Some(l) = w.link.borrow_mut().take() { unsafe { let _: () = msg_send![&*l, invalidate]; } } w.win.orderOut(None); w.win.setContentView(None); w.win.close(); if !w.kind.panel() { dock_sync(false); } } }
 fn frame(id: u64, sync: bool) {
     let Some(w) = get(id) else { return }; if !sync && !w.surf.borrow().ready() { return; } // Grafikkarte noch beschäftigt: lieber auslassen als blockieren
     // Verdeckte Fenster zeichnen nicht: macOS gibt dafür keine Bildpuffer frei, und das Warten darauf hielte alle anderen Fenster auf.
@@ -263,7 +265,7 @@ fn menus(app: &NSApplication) { unsafe {
     let m = sub("Fenster"); std_item(&m, "Im Dock ablegen", sel!(performMiniaturize:), "m", c); item(&m, "Schließen", M_CLOSE, "w", c); let _: () = msg_send![app, setWindowsMenu: &*m]; let _: () = msg_send![app, setMainMenu: &*bar];
 } }
 pub fn run(state: Box<App>, start: impl FnOnce(&mut App) + 'static) {
-    let mt = mtm(); let app = NSApplication::sharedApplication(mt); app.setActivationPolicy(if state.set.general.dock && !back() { NSApplicationActivationPolicy::Regular } else { NSApplicationActivationPolicy::Accessory });
+    let mt = mtm(); let app = NSApplication::sharedApplication(mt); app.setActivationPolicy(NSApplicationActivationPolicy::Accessory); dock_icon(state.set.general.dock_always);
     let d: Retained<Dele> = unsafe { msg_send![Dele::alloc(mt), init] }; app.setDelegate(Some(ProtocolObject::from_ref(&*d))); DELE.set(Some(d.clone())); menus(&app); APP.set(Some(state));
     unsafe {
         let k = cfstr("SetsCursorInBackground"); let c = CGSMainConnectionID(); CGSSetConnectionProperty(c, c, k.0, kCFBooleanTrue);

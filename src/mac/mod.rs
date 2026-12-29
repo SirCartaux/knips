@@ -126,7 +126,11 @@ pub fn set_appearance(dark: Option<bool>) { unsafe { let a: Obj = msg_send![clas
 pub fn bundled() -> bool { unsafe { let b: Obj = msg_send![class!(NSBundle), mainBundle]; let i: Option<Retained<NSString>> = msg_send![&*b, bundleIdentifier]; i.is_some() } }
 /// Anmeldeobjekt ein- oder ausschalten.
 pub fn login_item(on: bool) -> Result<(), String> { if !bundled() { return Err("Nur in der installierten App möglich".into()); } unsafe { let s: Obj = msg_send![class!(SMAppService), mainAppService]; let mut e: *mut AnyObject = std::ptr::null_mut(); let ok: bool = if on { msg_send![&*s, registerAndReturnError: &mut e] } else { msg_send![&*s, unregisterAndReturnError: &mut e] }; if ok { Ok(()) } else { Err(crate::capture::err_text(e)) } } }
-pub fn dock_icon(on: bool) { unsafe { let a: Obj = msg_send![class!(NSApplication), sharedApplication]; let _: bool = msg_send![&*a, setActivationPolicy: if on { 0isize } else { 1isize }]; } }
+static DOCK: AtomicBool = AtomicBool::new(false);
+/// Soll Knips auch ohne offenes Fenster im Dock stehen?
+pub fn dock_icon(always: bool) { DOCK.store(always, Ordering::Relaxed); dock_sync(false); }
+/// Im Dock steht Knips nur mit offenem Fenster (`soon`: gleich geht eins auf), sonst allein in der Menüleiste.
+pub fn dock_sync(soon: bool) { let on = !win::back() && (soon || DOCK.load(Ordering::Relaxed) || win::all().iter().any(|w| !w.kind.panel())); let want = isize::from(!on); unsafe { let a: Obj = msg_send![class!(NSApplication), sharedApplication]; let is: isize = msg_send![&*a, activationPolicy]; if is != want { let _: bool = msg_send![&*a, setActivationPolicy: want]; } } }
 #[link(name = "IOKit", kind = "framework")] unsafe extern "C" { fn IOPSGetTimeRemainingEstimate() -> f64; }
 /// Hängt der Rechner am Netz? (−2 = unbegrenzt)
 pub fn on_ac() -> bool { unsafe { IOPSGetTimeRemainingEstimate() == -2.0 } }

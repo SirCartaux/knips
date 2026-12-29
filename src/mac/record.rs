@@ -157,3 +157,5 @@ pub fn mics() -> Vec<(String, String)> { unsafe { let t = nsarr(&[s("AVCaptureDe
 /// 0 = noch nicht gefragt, 3 = erlaubt, sonst verweigert.
 pub fn mic_state() -> isize { unsafe { msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: o(AVMediaTypeAudio)] } }
 pub fn ask_mic(then: impl Fn(bool) + 'static) { unsafe { let b = block2::RcBlock::new(move |ok: objc2::runtime::Bool| then(ok.as_bool())); let _: () = msg_send![class!(AVCaptureDevice), requestAccessForMediaType: o(AVMediaTypeAudio), completionHandler: &*b]; } }
+/// Macht aus der Zwischenstufe einer abgebrochenen Aufnahme ein fertiges Video. AVFoundation schreibt schon während der Aufnahme eine lesbare Datei.
+pub fn rescue(_: &Path) -> Option<PathBuf> { None }

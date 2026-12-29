@@ -75,6 +75,8 @@ impl Ui {
             keys: vec![], focus: 0, next_focus: 0, edit: Edit::default(), text_evs: vec![], fields: vec![], prev_fields: vec![], ime_rect: Rect::default(), menu_cmds: vec![], zoom_delta: 0.0, wheel_delta: p2(0.0, 0.0), files_over: None, files_drop: None, tip: None, drag_done: None, queue: vec![], wheel_used: false, ripples: HashMap::new(), blocked: false, field_esc: false, keep: false, #[cfg(any(debug_assertions, feature = "probe"))] seen: vec![] }
     }
     pub fn wake_next(&mut self) { self.keep = true; }
+    /// Alle Flächen, die auf die Maus reagieren, in Fensterpunkten.
+    pub fn hit_rects(&self) -> Vec<Rect> { self.prev_hits.iter().chain(&self.hits).map(|h| { let c = [(h.r.x, h.r.y), (h.r.r(), h.r.y), (h.r.x, h.r.b()), (h.r.r(), h.r.b())].map(|(x, y)| h.xf.apply(p2(x, y))); let f = |g: fn(f32, f32) -> f32, v: [f32; 4]| v.into_iter().reduce(g).unwrap_or(0.0); let (xs, ys) = (c.map(|p| p.x), c.map(|p| p.y)); let (x, y) = (f(f32::min, xs), f(f32::min, ys)); rect(x, y, f(f32::max, xs) - x, f(f32::max, ys) - y).and(h.clip) }).filter(|r| r.w > 0.5 && r.h > 0.5).collect() }
     pub fn hit_test(&self, p: P2) -> bool { self.top_hit(p).is_some() }
     /// Nimmt einen Textbefehl aus der Warteschlange (z. B. Pfeiltasten in der Suche), bevor das Feld ihn sieht.
     pub fn take_cmd(&mut self, c: &str) -> bool { if let Some(i) = self.text_evs.iter().position(|e| matches!(e, TextEv::Cmd(x) if x == c)) { self.text_evs.remove(i); true } else { false } }
