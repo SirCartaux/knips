@@ -222,8 +222,8 @@ def main(f):
             try: t(k, f); RES.append((name, True, "")); print("   in Ordnung", flush=True)
             except Exception as e:
                 RES.append((name, False, f"{type(e).__name__}: {e}")); traceback.print_exc(); sys.stderr.flush()
-                try: shot(f"fehler-{len(RES):02}"); button(False); k("lage"); combo("esc"); time.sleep(0.5); combo("esc")
-                except Exception as e: print("   Knips antwortet nicht:", e); k.p.kill(); k = Knips()
+                try: shot(f"fehler-{len(RES):02}"); k("lage"); WAY or (button(False), combo("esc"), time.sleep(0.5), combo("esc"))
+                except Exception as e: print("   Knips antwortet nicht:", e); k.p.kill(); k.p.wait(); k = Knips()
         k.p.stdin.write(b"ende\n"); k.p.stdin.flush(); c = k.p.wait(15); RES.append(("Sauber beenden", c == 0, f"Code {c}")); ok = all(r[1] for r in RES)
     except Exception: traceback.print_exc()
     finally:

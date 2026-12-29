@@ -71,7 +71,7 @@ jobs:
         with: { name: "pruefung-x11-${{ matrix.compositor }}", path: pruefung/ergebnis }
   linux-wayland:
     needs: linux
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04 # erst das Portal von hier filmt auch ohne Grafikkarte
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
