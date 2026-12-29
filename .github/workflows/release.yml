@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: ffmpeg-linux, path: vendor }
-      - run: sudo apt-get update -q && sudo apt-get install -qy ninja-build pkg-config libpipewire-0.3-dev && rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update -q && sudo apt-get install -qy ninja-build pkg-config libpipewire-0.3-dev libxkbcommon-x11-0 && rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo build --release --locked
       - run: scripts/pack_linux.sh
       - uses: actions/upload-artifact@v4

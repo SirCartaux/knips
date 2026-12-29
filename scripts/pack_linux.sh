@@ -3,8 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."; V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); O=$PWD/target/pakete; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; mkdir -p "$O"; I=com.cartaux.knips
 strip -o "$W/knips" target/release/knips; cp vendor/ffmpeg "$W/ffmpeg"; chmod 755 "$W/knips" "$W/ffmpeg"
+# Fehlt auf manchen Schreibtischen; liegt neben dem Programm und wird dort gefunden.
+mkdir "$W/lib"; for l in libxkbcommon-x11.so.0 libxcb-xkb.so.1; do cp -L "$(ldconfig -p | awk -v l=$l '$1==l && /x86-64/{print $NF; exit}')" "$W/lib/$l"; done
 # Archiv: irgendwohin entpacken und starten
-T=$W/knips-$V; mkdir "$T"; cp "$W/knips" "$W/ffmpeg" LICENSE THIRD_PARTY.md "$T/"; cp assets/OFL.txt "$T/OFL.txt"; cp assets/linux/$I.png "$T/knips.png"; tar -C "$W" --owner=0 --group=0 -czf "$O/Knips-$V-linux-x86_64.tar.gz" "knips-$V"
+T=$W/knips-$V; mkdir "$T"; cp "$W/knips" "$W/ffmpeg" "$W"/lib/* LICENSE THIRD_PARTY.md "$T/"; cp assets/OFL.txt "$T/OFL.txt"; cp assets/linux/$I.png "$T/knips.png"; tar -C "$W" --owner=0 --group=0 -czf "$O/Knips-$V-linux-x86_64.tar.gz" "knips-$V"
 # Debian, Ubuntu, Mint
 D=$W/deb; mkdir -p "$D"/{DEBIAN,usr/bin,usr/lib/knips,usr/share/{applications,doc/knips,icons/hicolor/256x256/apps}}; cp "$W/knips" "$W/ffmpeg" "$D/usr/lib/knips/"; ln -s ../lib/knips/knips "$D/usr/bin/knips"; cp assets/linux/$I.desktop "$D/usr/share/applications/"; cp assets/linux/$I.png "$D/usr/share/icons/hicolor/256x256/apps/"; cp LICENSE "$D/usr/share/doc/knips/copyright"; cp THIRD_PARTY.md assets/OFL.txt "$D/usr/share/doc/knips/"
 cat > "$D/DEBIAN/control" <<C
@@ -27,5 +29,5 @@ dpkg-deb --root-owner-group -Zxz --build "$D" "$O/knips_${V}_amd64.deb"
 hole() { curl -fsSL --retry 4 -o "$1" "$3"; echo "$2  $1" | sha256sum -c --quiet; }
 hole "$W/tool" ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
 hole "$W/runtime" 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
-A=$W/AppDir; mkdir -p "$A/usr/lib/knips"; cp "$W/knips" "$W/ffmpeg" "$A/usr/lib/knips/"; cp LICENSE THIRD_PARTY.md assets/OFL.txt "$A/usr/lib/knips/"; cp assets/linux/$I.desktop "$A/"; cp assets/linux/$I.png "$A/"; ln -s $I.png "$A/.DirIcon"; ln -s usr/lib/knips/knips "$A/AppRun"
+A=$W/AppDir; mkdir -p "$A/usr/lib/knips"; cp "$W/knips" "$W/ffmpeg" "$W"/lib/* "$A/usr/lib/knips/"; cp LICENSE THIRD_PARTY.md assets/OFL.txt "$A/usr/lib/knips/"; cp assets/linux/$I.desktop "$A/"; cp assets/linux/$I.png "$A/"; ln -s $I.png "$A/.DirIcon"; ln -s usr/lib/knips/knips "$A/AppRun"
 chmod +x "$W/tool"; ARCH=x86_64 "$W/tool" --appimage-extract-and-run --no-appstream --runtime-file "$W/runtime" "$A" "$O/Knips-$V-x86_64.AppImage"; ls -la "$O"

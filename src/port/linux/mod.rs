@@ -13,7 +13,9 @@ pub struct Pull { pub file: PathBuf, pub w: usize, pub h: usize, pub px: Vec<u8>
 pub fn wayland() -> bool { static W: OnceLock<bool> = OnceLock::new(); *W.get_or_init(|| std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())) }
 /// Unter Wayland wählt man Fenster im Dialog des Desktops aus, nicht in Knips.
 pub fn own_picker() -> bool { wayland() }
-pub fn loop_setup(b: &mut EventLoopBuilder<()>) { b.with_x11(); }
+pub fn loop_setup(b: &mut EventLoopBuilder<()>) {
+    // winit bräche ohne diese Bibliothek mit einer unverständlichen Meldung ab.
+    if unsafe { libloading::Library::new("libxkbcommon-x11.so.0") }.is_err() { crate::platform::alarm("Knips braucht das Paket libxkbcommon-x11. Bitte über die Paketverwaltung nachinstallieren."); std::process::exit(1); } b.with_x11(); }
 pub fn attributes(a: WindowAttributes, k: Kind) -> WindowAttributes {
     let a = WindowAttributesExtX11::with_name(a, "knips", "knips"); if !k.panel() { return a; }
     // Die Auswahl braucht unter Wayland die Tastatur; die bekommt dort nur ein gewöhnliches Vollbildfenster.
