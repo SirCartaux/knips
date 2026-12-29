@@ -63,6 +63,7 @@ pollster = { version = "1", optional = true }
 [build-dependencies]
 jpegxl-src = "0.13"
 cc = "1"
+winresource = "0.1"
 
 [profile.dev]
 opt-level = 1

@@ -11,6 +11,7 @@ from PIL import Image, ImageGrab
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
 WIN = sys.platform == "win32"
+WAY = bool(os.environ.get("WAYLAND_DISPLAY"))  # unter Wayland gibt es keine künstliche Maus, dort nur die Prüfungen ohne
 KNIPS, OUT = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 FFMPEG = Path("vendor/ffmpeg.exe" if WIN else "vendor/ffmpeg").resolve()
 OUT.mkdir(parents=True, exist_ok=True)
@@ -54,8 +55,12 @@ def drag(a, b, steps=14, hold=0.12):
     for i in range(1, steps + 1): move(a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps); time.sleep(0.016)
     time.sleep(hold); button(False)
 def click(x, y): move(x, y); time.sleep(0.15); button(True); time.sleep(0.05); button(False)
-def shot(n):
-    i = ImageGrab.grab(); i.save(OUT / f"{n}.png"); return i
+def screen():
+    if WAY: subprocess.run(["grim", str(DATA / "s.png")], check=True); return Image.open(DATA / "s.png").copy()
+    return ImageGrab.grab()
+def shot(n): i = screen(); i.save(OUT / f"{n}.png"); return i
+def foto(k, x, y, w, h):
+    n = k.count(); k("aktion Region"); k.wait("Auswahl", lambda: "Overlay" in k.windows(), 15); time.sleep(0.5); k(f"bereich {x} {y} {w} {h}"); k.wait("Aufnahme", lambda: k.count() > n)
 def rgb(h): return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 def near(a, b, t=12): return all(abs(x - y) <= t for x, y in zip(a[:3], b[:3]))
 
@@ -104,9 +109,11 @@ class Fenster:
     def at(self): return self.c.winfo_rootx(), self.c.winfo_rooty()
 
 RES = []
-def test(name):
+def test(name, wo="maus"):
+    """`wo`: maus = braucht echte Maus und Tasten, immer = läuft überall, wayland = nur dort."""
     def deco(f):
-        TESTS.append((name, f)); return f
+        if wo == "immer" or (wo == "wayland") == WAY: TESTS.append((name, f))
+        return f
     return deco
 TESTS = []
 
@@ -133,23 +140,26 @@ def t_window(k, f):
     if i: c = {i.getpixel((a, b)) for a in range(0, i.width, 9) for b in range(0, i.height, 9)}; assert all(any(near(q, rgb(h)) for q in c) for h in FARBEN), "Farben des Fensters fehlen"
 @test("Bildschirm in die Zwischenablage")
 def t_clip(k, f):
-    combo("ctrl", "alt", "shift", "3"); time.sleep(1.5); i = clipboard(); assert i, "nichts in der Zwischenablage"; w = ImageGrab.grab(); assert i.size == w.size, (i.size, w.size); x, y = f.at; assert near(i.convert("RGB").getpixel((x + 30, y + 30)), rgb(FARBEN[0]))
+    combo("ctrl", "alt", "shift", "3"); time.sleep(1.5); i = clipboard(); assert i, "nichts in der Zwischenablage"; w = screen(); assert i.size == w.size, (i.size, w.size); x, y = f.at; assert near(i.convert("RGB").getpixel((x + 30, y + 30)), rgb(FARBEN[0]))
 @test("Karte in ein anderes Programm ziehen")
 def t_drag(k, f):
-    k('setze thumb.secs 60'); n = len(f.drops); k("bereich 100 130 300 200"); k.wait("Karte", lambda: "Thumb" in k.windows()); time.sleep(1.2); k("leerlauf", 60); x, y, w, h = k.windows()["Thumb"]; print("    Karte", (x, y, w, h)); a = (x + w / 2, y + h - 80); tx, ty = f.at; b = (tx + 240, ty + 180); move(*a); time.sleep(0.4); button(True)
+    k('setze thumb.secs 60'); n = len(f.drops); foto(k, 100, 130, 300, 200); k.wait("Karte", lambda: "Thumb" in k.windows()); time.sleep(1.2); k("leerlauf", 60); x, y, w, h = k.windows()["Thumb"]; print("    Karte", (x, y, w, h)); a = (x + w / 2, y + h - 80); tx, ty = f.at; b = (tx + 240, ty + 180); move(*a); time.sleep(0.4); button(True)
     for i in range(1, 41):
         move(a[0] + (b[0] - a[0]) * i / 40, a[1] + (b[1] - a[1]) * i / 40); time.sleep(0.02)
         if i == 25: time.sleep(0.2); shot("06-ziehen")
     time.sleep(0.4); button(False); k.wait("Ablage", lambda: len(f.drops) > n, 6); p = f.drops[-1]; print("    abgelegt:", p); assert p.exists() and p.stat().st_size > 0; Image.open(p).load()
 @test("Ziehen ohne Ziel: Karte bleibt")
 def t_back(k, f):
-    n = len(f.drops); k("bereich 100 130 300 200"); time.sleep(1.5); x, y, w, h = k.windows()["Thumb"]; drag((x + w / 2, y + h - 80), (x - 150, y + 20)); time.sleep(0.12); shot("07-rueckflug"); time.sleep(0.8); assert len(f.drops) == n; assert "Thumb" in k.windows()
+    n = len(f.drops); foto(k, 100, 130, 300, 200); time.sleep(1.5); x, y, w, h = k.windows()["Thumb"]; drag((x + w / 2, y + h - 80), (x - 150, y + 20)); time.sleep(0.12); shot("07-rueckflug"); time.sleep(0.8); assert len(f.drops) == n; assert "Thumb" in k.windows()
 @test("Bildschirmvideo mit Ton")
 def t_video(k, f):
     n = k.count(); x, y = f.at; k("setze videos.delay 0"); k('setze videos.codec "Raw"'); k("setze videos.fps 30"); combo("alt", "shift", "6"); k.wait("Auswahl", lambda: "Overlay" in k.windows()); time.sleep(0.6); drag((x + 10, y + 10), (x + 450, y + 330)); time.sleep(1.2); s = ton(); time.sleep(3.0); shot("08-aufnahme"); combo("alt", "shift", "6"); k.wait("Video", lambda: k.count() > n, 25); k("leerlauf", 90)
     if s: s.wait()
-    p = k.file(); assert p.suffix == ".mp4"; shutil.copy(p, OUT / "08-video.mp4"); r = subprocess.run([str(FFMPEG), "-hide_banner", "-ss", "1.5", "-i", str(p), "-frames:v", "1", "-c:v", "ppm", "-f", "image2pipe", "-"], capture_output=True); i = Image.open(io.BytesIO(r.stdout)).convert("RGB"); i.save(OUT / "08-bild.png"); print("   ", [l.strip() for l in r.stderr.decode("utf-8", "replace").splitlines() if "Stream" in l or "Duration" in l][:4])
-    for (px, py), c in zip([(30, 30), (410, 30), (30, 290), (410, 290)], FARBEN): assert near(i.getpixel((px, py)), rgb(c), 14), (px, py, i.getpixel((px, py)), c)
+    film(k.file(), 0, 0, s)
+def film(p, x, y, s):
+    """Prüft Bild, Bewegung und Ton eines Videos; das Prüffenster liegt darin bei x, y."""
+    assert p.suffix == ".mp4"; shutil.copy(p, OUT / "08-video.mp4"); r = subprocess.run([str(FFMPEG), "-hide_banner", "-ss", "1.5", "-i", str(p), "-frames:v", "1", "-c:v", "ppm", "-f", "image2pipe", "-"], capture_output=True); i = Image.open(io.BytesIO(r.stdout)).convert("RGB"); i.save(OUT / "08-bild.png"); print("   ", [l.strip() for l in r.stderr.decode("utf-8", "replace").splitlines() if "Stream" in l or "Duration" in l][:4])
+    for (px, py), c in zip([(30, 30), (410, 30), (30, 290), (410, 290)], FARBEN): assert near(i.getpixel((x + px, y + py)), rgb(c), 14), (px, py, i.getpixel((x + px, y + py)), c)
     fr = subprocess.run([str(FFMPEG), "-hide_banner", "-i", str(p), "-an", "-vf", "scale=110:80,format=rgb24", "-c:v", "rawvideo", "-f", "rawvideo", "-"], capture_output=True).stdout; z = 110 * 80 * 3; v = [fr[i:i + z] for i in range(0, len(fr), z)]; same = sum(a == b for a, b in zip(v, v[1:])); print(f"    {len(v)} Bilder, {same} Wiederholungen"); assert len(v) > 60 and same < len(v) * 0.5
     if s: pegel(p)
 def ton():
@@ -163,16 +173,28 @@ def pegel(p):
     for i in range(0, len(v) - b, b):
         w = v[i:i + b]; e = math.sqrt(sum(q * q for q in w) / b); s = math.hypot(sum(q * math.cos(j * 440 * math.tau / 48000) for j, q in enumerate(w)), sum(q * math.sin(j * 440 * math.tau / 48000) for j, q in enumerate(w))) * math.sqrt(2) / b; best = max(best, s if e and s / e > 0.9 else 0)
     print(f"    440-Hz-Ton in der Aufnahme: Pegel {best:.3f}"); assert best > 0.05, "der Ton fehlt in der Aufnahme"
-@test("Hauptfenster und Editor")
+@test("Hauptfenster und Editor", "immer")
 def t_main(k, f):
     k("main 0"); time.sleep(1.5); shot("09-haupt"); k(f"bild haupt {OUT / '09-haupt-innen.png'}"); k("editor 0"); time.sleep(2.5); shot("10-editor"); assert "Editor" in k.windows(); k("taste editor 49 -"); time.sleep(1.2); shot("11-editor-laeuft"); k("zu")
-@test("Papierkorb und Rückgängig")
+@test("Papierkorb und Rückgängig", "immer")
 def t_trash(k, f):
-    k("bereich 100 130 200 150"); time.sleep(0.5); k("leerlauf", 60); p = k.file(); n = k.count(); k("loesche 0"); time.sleep(1.5); assert k.count() == n - 1 and not p.exists(), "nicht gelöscht"; k("main 0"); time.sleep(0.8); k("klick haupt Rückgängig"); k.wait("Rückgängig", lambda: k.count() == n and p.exists(), 6); k("zu")
+    foto(k, 100, 130, 200, 150); time.sleep(0.5); k("leerlauf", 60); p = k.file(); n = k.count(); k("loesche 0"); time.sleep(1.5); assert k.count() == n - 1 and not p.exists(), "nicht gelöscht"; k("main 0"); time.sleep(0.8); k("klick haupt Rückgängig"); k.wait("Rückgängig", lambda: k.count() == n and p.exists(), 6); k("zu")
 @test("Zweiter Start gibt den Auftrag weiter")
 def t_second(k, f):
     r = subprocess.run([str(KNIPS), "--bereich"], env=dict(os.environ, KNIPS_DATA_DIR=str(DATA)), timeout=20); assert r.returncode == 0; k.wait("Auswahl", lambda: "Overlay" in k.windows(), 6); combo("esc"); time.sleep(0.6)
 
+@test("Portal: Bereich, Maße und Farben stimmen", "wayland")
+def w_region(k, f):
+    x, y = f.at; w, h = f.c.winfo_width(), f.c.winfo_height(); print("    Fenster", (x, y, w, h)); k("aktion Region"); k.wait("Auswahl", lambda: "Overlay" in k.windows(), 15); time.sleep(1.0); shot("02-auswahl"); n = k.count(); k(f"bereich {x} {y} {w} {h}"); k.wait("Aufnahme", lambda: k.count() > n); time.sleep(1.0); shot("03-karte"); k("leerlauf", 60); p = k.file(); shutil.copy(p, OUT / ("02-ergebnis" + p.suffix)); assert f" {w}x{h} " in " " + k.last(), k.last(); i = Image.open(p).convert("RGB")
+    for (px, py), c in zip([(20, 20), (f.W - 20, 20), (20, f.H - 20), (f.W - 20, f.H - 20)], FARBEN): assert near(i.getpixel((px, py)), rgb(c)), (px, py, i.getpixel((px, py)), c)
+@test("Portal: Bildschirmvideo mit Ton", "wayland")
+def w_video(k, f):
+    n = k.count(); x, y = f.at; k("setze videos.delay 0"); k('setze videos.codec "Raw"'); k("setze videos.fps 30"); k("aktion RecordScreen"); time.sleep(4); s = ton(); time.sleep(3); shot("08-aufnahme"); k("stopp"); k.wait("Video", lambda: k.count() > n, 25); k("leerlauf", 90)
+    if s: s.wait()
+    film(k.file(), x, y, s)
+@test("Portal: Leiste", "wayland")
+def w_bar(k, f):
+    k("aktion Toolbar"); k.wait("Leiste", lambda: "Overlay" in k.windows(), 15); time.sleep(1.2); shot("04-leiste"); k("taste auswahl 53 -"); k.wait("Ende der Leiste", lambda: "Overlay" not in k.windows(), 4)
 def main(f):
     k = None; ok = False
     try:

@@ -106,7 +106,10 @@ pub fn displays(ids: Vec<u32>, cursor: bool, keep: Vec<u32>, then: impl FnOnce(R
 pub fn window(id: u32, cursor: bool, shadow: bool, then: impl FnOnce(Result<CgImg, String>) + Send + 'static) {
     content(move |c| {
         let c = match c { Ok(c) => c.into(), Err(e) => return then(Err(e)) }; let Some(w) = window_of(&c, id) else { return then(Err("Das Fenster ist nicht mehr da".into())) };
-        let f = window_filter(&w); let f2 = once(then);
+        let f = window_filter(&w);
+        // macOS 15 kennt die neue Aufnahme noch nicht. Der ältere Weg liefert das Fenster bildpunktgenau, aber ohne Schatten.
+        if objc2::runtime::AnyClass::get(c"SCScreenshotConfiguration").is_none() { let fr = frame_of(&w); let cfg: Obj = unsafe { let sc: f32 = msg_send![&*f, pointPixelScale]; let k: Obj = msg_send![class!(SCStreamConfiguration), new]; let _: () = msg_send![&*k, setWidth: (fr.w * sc).round() as usize]; let _: () = msg_send![&*k, setHeight: (fr.h * sc).round() as usize]; let _: () = msg_send![&*k, setShowsCursor: cursor]; let _: () = msg_send![&*k, setIgnoreShadowsSingleWindow: true]; let _: () = msg_send![&*k, setCaptureResolution: 1isize]; k }; return grab(&f, &cfg, then); }
+        let f2 = once(then);
         unsafe {
             // Ohne feste Größe liefert das System das Fenster samt Schatten in Originalpixeln.
             let k: Obj = msg_send![class!(SCScreenshotConfiguration), new]; let _: () = msg_send![&*k, setShowsCursor: cursor]; let _: () = msg_send![&*k, setIgnoreShadows: !shadow]; let _: () = msg_send![&*k, setIncludeChildWindows: true]; let _: () = msg_send![&*k, setDisplayIntent: 1isize];
