@@ -67,7 +67,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: pakete-linux, path: pakete }
       - run: docker run --rm -v "$PWD:/w" -w /w ${{ matrix.system }} bash pruefung/paket.sh pakete bilder
-      - run: echo "NAME=$(echo '${{ matrix.system }}' | tr : -)" >> "$GITHUB_ENV"
+      - run: |
+          NAME='${{ matrix.system }}'; echo "NAME=${NAME/:/-}" >> "$GITHUB_ENV"
         if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
