@@ -35,7 +35,7 @@ windows = { version = "0.101", features = ["Security_Authorization_AppCapability
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.14", features = ["randr", "shm", "shape", "xfixes", "composite", "damage"] }
-zbus = "5"
+zbus = "6"
 ksni = { version = "0.4", features = ["blocking"] }
 libloading = "0.9"
 
